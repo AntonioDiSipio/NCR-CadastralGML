@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="logo.png" alt="NCR Logo" width="200"/>
+</p>
+
 # NCR – Estrazione di dati catastali per QGIS
 
 **NCR** è un plugin per QGIS che legge riferimenti catastali italiani, ne
