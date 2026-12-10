@@ -63,6 +63,15 @@ class DialogFiltroCatastoAvanzato(QDialog):
         
         layout = QVBoxLayout()
 
+        # Banner procedura guidata
+        self.label_guida = QLabel()
+        self.label_guida.setWordWrap(True)
+        self.label_guida.setStyleSheet(
+            "QLabel { background-color: #eef5fc; border: 1px solid #b8d4f0; "
+            "border-radius: 4px; padding: 8px; color: #163a5f; font-weight: 500; }"
+        )
+        layout.addWidget(self.label_guida)
+
         # Raggruppa i radio button per renderli mutuamente esclusivi
         self.sorgente_button_group = QButtonGroup(self)
         self.sorgente_button_group.setExclusive(True)
@@ -219,6 +228,7 @@ class DialogFiltroCatastoAvanzato(QDialog):
         # Signals
         self.combo_regione.currentIndexChanged.connect(self.aggiorna_province_bulk)
         self.combo_provincia.currentIndexChanged.connect(self.aggiorna_comuni_bulk)
+        self.combo_comune_bulk.currentIndexChanged.connect(self.aggiorna_guida)
 
         self.combo_comune.currentIndexChanged.connect(self.aggiorna_sezioni)
         self.combo_sezione.currentIndexChanged.connect(self.aggiorna_fogli)
@@ -229,6 +239,38 @@ class DialogFiltroCatastoAvanzato(QDialog):
         self.aggiorna_province_bulk()
         self.combo_comune_bulk.completer().setModel(self.combo_comune_bulk.model())
         self.gestisci_toggle_sorgente()
+
+        self.aggiorna_guida()
+
+    def aggiorna_guida(self):
+        """Aggiorna il banner della procedura guidata in base allo stato corrente."""
+        if not hasattr(self, "label_guida"):
+            return
+        if self.radio_modulo_a.isChecked():
+            zip_filename = self.combo_regione.currentData()
+            zip_path = percorso_cache_regione(zip_filename) if zip_filename else ""
+            if not zip_path or not os.path.exists(zip_path):
+                self.label_guida.setText(
+                    "👉 Passo 1 di 3: Seleziona la Regione e clicca '⬇️ Scarica Regione' "
+                    "per scaricare l'archivio catastale."
+                )
+            else:
+                cod = self.combo_comune_bulk.currentData()
+                if not cod:
+                    self.label_guida.setText(
+                        "👉 Passo 2 di 3: Scegli la Provincia e il Comune da estrarre "
+                        "(oppure '--- TUTTA LA PROVINCIA ---' / '--- TUTTA LA REGIONE ---')."
+                    )
+                else:
+                    self.label_guida.setText(
+                        "✅ Passo 3 di 3: Scegli la destinazione di salvataggio qui sotto "
+                        "(layer temporaneo, GeoPackage o layer esistente) e clicca OK per avviare."
+                    )
+        else:
+            self.label_guida.setText(
+                "👉 Modulo B: Imposta i filtri sul layer attivo in QGIS (opzionali), "
+                "scegli dove salvare e clicca OK."
+            )
 
     def gestisci_toggle_sorgente(self):
         is_a = self.radio_modulo_a.isChecked()
