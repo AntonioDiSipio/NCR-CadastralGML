@@ -50,7 +50,7 @@ def parse_ncr(code: str) -> Dict[str, Any]:
     # 2. Validazione della struttura principale con Regex
     main_match = MAIN_PATTERN.match(clean_code)
     if not main_match:
-        QgsMessageLog.logMessage(f"Formato generale non valido per '{clean_code}'.", "ncr Parser", Qgis.Warning)
+        QgsMessageLog.logMessage(f"Formato generale non valido per '{clean_code}'.", "NCR Parser", Qgis.Warning)
         return {
             "is_valid": False,
             "error_message": f"Formato generale non valido per '{clean_code}'."
@@ -137,7 +137,7 @@ def parse_ncr(code: str) -> Dict[str, Any]:
         return result
 
     # Se nessun pattern corrisponde, la particella non è valida
-    QgsMessageLog.logMessage(f"Formato del nome particella '{particella_valore}' non riconosciuto.", "ncr Parser", Qgis.Warning)
+    QgsMessageLog.logMessage(f"Formato del nome particella '{particella_valore}' non riconosciuto.", "NCR Parser", Qgis.Warning)
     return {
         "is_valid": False,
         "error_message": f"Formato del nome particella '{particella_valore}' non riconosciuto."

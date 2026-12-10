@@ -1,4 +1,4 @@
-# ncr/core/belfiore.py
+# NCR/core/belfiore.py
 
 import os
 import json
@@ -38,7 +38,7 @@ def salva_cache_comuni(cache_file, raw_data):
                 os.remove(file_parziale)
             except OSError as e:
                 QgsMessageLog.logMessage(f"Impossibile rimuovere la cache temporanea {file_parziale}: {e}",
-                                         "ncr", Qgis.Warning)
+                                         "NCR", Qgis.Warning)
 
 def carica_dati_comuni_remote():
     """Scarica il file comuni_belfiore.json da GitHub e restituisce le mappe territoriali."""
@@ -46,26 +46,26 @@ def carica_dati_comuni_remote():
     data = None
 
     try:
-        QgsMessageLog.logMessage("Download comuni_belfiore.json da GitHub in corso...", "ncr", Qgis.Info)
+        QgsMessageLog.logMessage("Download comuni_belfiore.json da GitHub in corso...", "NCR", Qgis.Info)
         req = urllib.request.Request(GITHUB_RAW_URL, headers={'User-Agent': 'QGIS-Plugin-NCR'})
         with urllib.request.urlopen(req, timeout=5) as response:
             raw_data = response.read().decode('utf-8')
             data = valida_dati_comuni(json.loads(raw_data))
     except (OSError, UnicodeError, ValueError) as e:
-            QgsMessageLog.logMessage(f"Impossibile caricare i comuni da GitHub ({e}). Uso cache...", "ncr", Qgis.Warning)
+            QgsMessageLog.logMessage(f"Impossibile caricare i comuni da GitHub ({e}). Uso cache...", "NCR", Qgis.Warning)
 
     if data is not None:
             try:
                 salva_cache_comuni(cache_file, raw_data)
             except OSError as e:
-                QgsMessageLog.logMessage(f"Impossibile aggiornare la cache dei comuni: {e}", "ncr", Qgis.Warning)
+                QgsMessageLog.logMessage(f"Impossibile aggiornare la cache dei comuni: {e}", "NCR", Qgis.Warning)
     else:
             try:
                 with open(cache_file, "r", encoding="utf-8") as f:
                     data = valida_dati_comuni(json.load(f))
             except (OSError, UnicodeError, ValueError) as e:
                 QgsMessageLog.logMessage(f"Dati dei comuni non disponibili: cache non leggibile o non valida ({e}).",
-                                         "ncr", Qgis.Warning)
+                                         "NCR", Qgis.Warning)
                 data = []
 
     mappa_comuni, mappa_istat, mappa_provincia, mappa_regione, nome_to_belfiore = {}, {}, {}, {}, {}

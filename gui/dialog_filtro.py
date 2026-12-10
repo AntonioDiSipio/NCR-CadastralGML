@@ -1,4 +1,4 @@
-# ncr/gui/dialog_filtro.py
+# NCR/gui/dialog_filtro.py
 
 import os
 import zipfile 
@@ -54,7 +54,7 @@ def indice_comuni_zip(zip_path, provincia=None):
 class DialogFiltroCatastoAvanzato(QDialog):
     def __init__(self, record_estratta, layer_destinazione_disponibili, parent=None, carica_record=None):
         super().__init__(parent)
-        self.setWindowTitle("ncr - Selezione e Filtro Particelle Catastali")
+        self.setWindowTitle("NCR - Selezione e Filtro Particelle Catastali")
         self.resize(560, 640)
         
         self.records = record_estratta
@@ -241,15 +241,15 @@ class DialogFiltroCatastoAvanzato(QDialog):
                 self.radio_modulo_a.setChecked(True) # Forza il ritorno al Modulo A
                 return
             if self.carica_record is not None:
-                progress = crea_progress(self, titolo="ncr - Lettura filtri")
+                progress = crea_progress(self, titolo="NCR - Lettura filtri")
                 try:
                     self.records = self.carica_record(active_layer, progress)
                 except ProcessoAnnullato:
-                    iface.messageBar().pushMessage("ncr", "Lettura dei filtri annullata.", Qgis.Warning, 5)
+                    iface.messageBar().pushMessage("NCR", "Lettura dei filtri annullata.", Qgis.Warning, 5)
                     self.radio_modulo_a.setChecked(True)
                     return
                 except Exception as e:
-                    QgsMessageLog.logMessage(f"Errore durante la scansione del layer: {e}", "ncr", Qgis.Warning)
+                    QgsMessageLog.logMessage(f"Errore durante la scansione del layer: {e}", "NCR", Qgis.Warning)
                     QMessageBox.critical(self, "Errore Modulo B", f"Impossibile leggere i filtri dal layer: {e}")
                     self.radio_modulo_a.setChecked(True)
                     return
@@ -355,7 +355,7 @@ class DialogFiltroCatastoAvanzato(QDialog):
                 iface.messageBar().pushMessage("Download", "Download annullato.", level=Qgis.Warning, duration=5)
             else:
                 self.stato_download.setText("Download non completato.")
-                dettagli = error_message or "Nessun dettaglio disponibile; consultare il log ncr."
+                dettagli = error_message or "Nessun dettaglio disponibile; consultare il log NCR."
                 QMessageBox.critical(self, "Errore Download", f"Impossibile scaricare l'archivio.\n\nErrore: {dettagli}")
 
     def aggiorna_province_bulk(self):
@@ -379,11 +379,11 @@ class DialogFiltroCatastoAvanzato(QDialog):
                                 province_trovate.add(prov_code)
             except Exception as e:
                 errore_lettura = f"{type(e).__name__}: {e}"
-                QgsMessageLog.logMessage(f"Errore lettura ZIP regionale: {str(e)}", "ncr", Qgis.Warning)
+                QgsMessageLog.logMessage(f"Errore lettura ZIP regionale: {str(e)}", "NCR", Qgis.Warning)
 
         self.combo_provincia.setToolTip(errore_lettura or "")
         if errore_lettura:
-            self.combo_provincia.addItem("--- Archivio regionale illeggibile (vedi log ncr) ---", None)
+            self.combo_provincia.addItem("--- Archivio regionale illeggibile (vedi log NCR) ---", None)
         elif province_trovate:
             self.combo_provincia.addItem("--- TUTTE LE PROVINCE ---", "ALL")
             for p in sorted(list(province_trovate)):
@@ -414,17 +414,20 @@ class DialogFiltroCatastoAvanzato(QDialog):
                     if not provincia_sel or provincia_sel == "ALL" or prov_code == provincia_sel:
                         comuni_trovati.update(comuni)
                 lista_ordinata = sorted(list(comuni_trovati), key=lambda x: x[0])
+                if lista_ordinata:
+                    label_all = "--- TUTTA LA REGIONE ---" if (not provincia_sel or provincia_sel == "ALL") else "--- TUTTA LA PROVINCIA ---"
+                    self.combo_comune_bulk.addItem(label_all, "ALL")
                 for label, cod in lista_ordinata:
                     self.combo_comune_bulk.addItem(label, cod)
 
             except Exception as e:
                 errore_lettura = f"{type(e).__name__}: {e}"
-                QgsMessageLog.logMessage(f"Errore scansione ricorsiva comuni: {str(e)}", "ncr", Qgis.Warning)
+                QgsMessageLog.logMessage(f"Errore scansione ricorsiva comuni: {str(e)}", "NCR", Qgis.Warning)
 
         self.combo_comune_bulk.setToolTip(errore_lettura or "")
         if self.combo_comune_bulk.count() == 0:
             if errore_lettura:
-                self.combo_comune_bulk.addItem("--- Archivio illeggibile (vedi log ncr) ---", None)
+                self.combo_comune_bulk.addItem("--- Archivio illeggibile (vedi log NCR) ---", None)
             elif not os.path.exists(zip_path):
                 self.combo_comune_bulk.addItem("--- Scarica prima la Regione ---", None)
             else:
@@ -439,10 +442,18 @@ class DialogFiltroCatastoAvanzato(QDialog):
         parti_nome = []
         if self.radio_modulo_a.isChecked():
             # Logica per Modulo A
-            label_comune = self.combo_comune_bulk.currentText()
-            nome_pulito = label_comune.split('(')[0].strip() if '(' in label_comune else label_comune
-            if nome_pulito and "---" not in nome_pulito:
-                parti_nome.append(nome_pulito.replace(" ", "_"))
+            if self.combo_comune_bulk.currentData() == "ALL":
+                prov_sel = self.combo_provincia.currentData()
+                if not prov_sel or prov_sel == "ALL":
+                    nome_area = f"Regione_{self.combo_regione.currentText().title()}"
+                else:
+                    nome_area = self.combo_provincia.currentText()
+                parti_nome.append(nome_area.replace(" ", "_"))
+            else:
+                label_comune = self.combo_comune_bulk.currentText()
+                nome_pulito = label_comune.split('(')[0].strip() if '(' in label_comune else label_comune
+                if nome_pulito and "---" not in nome_pulito:
+                    parti_nome.append(nome_pulito.replace(" ", "_"))
         else:
             # Logica per Modulo B (esistente)
             comune = self.combo_comune.currentData()
@@ -525,8 +536,15 @@ class DialogFiltroCatastoAvanzato(QDialog):
             else: # Fallback se l'utente ha scritto qualcosa di non valido
                 codice_comune, label_comune = None, ""
             
-            nome_pulito = label_comune.split('(')[0].strip() if '(' in label_comune else label_comune
-            nome_layer_formatted = f"{codice_comune} - {nome_pulito}" if codice_comune else nome_pulito
+            if codice_comune == "ALL":
+                prov_sel = self.combo_provincia.currentData()
+                if not prov_sel or prov_sel == "ALL":
+                    nome_layer_formatted = f"Regione {self.combo_regione.currentText().title()}"
+                else:
+                    nome_layer_formatted = self.combo_provincia.currentText()
+            else:
+                nome_pulito = label_comune.split('(')[0].strip() if '(' in label_comune else label_comune
+                nome_layer_formatted = f"{codice_comune} - {nome_pulito}" if codice_comune else nome_pulito
 
             return {
                 "tipo": "MODULO_A",

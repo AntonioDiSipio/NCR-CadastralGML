@@ -1,6 +1,6 @@
-# ncr – Estrazione di dati catastali per QGIS
+# NCR – Estrazione di dati catastali per QGIS
 
-**ncr** è un plugin per QGIS che legge riferimenti catastali italiani, ne
+**NCR** è un plugin per QGIS che legge riferimenti catastali italiani, ne
 ricava gli attributi territoriali e produce layer vettoriali di particelle.
 Può lavorare su archivi regionali dell'Agenzia delle Entrate oppure su un
 layer catastale già caricato in QGIS.
@@ -33,17 +33,17 @@ influire sulla disponibilità dei download e dei layer WFS.
 
 ## Installazione e avvio
 
-1. Copiare l'intera cartella **`ncr`** nella cartella dei plugin del profilo
+1. Copiare l'intera cartella **`NCR`** nella cartella dei plugin del profilo
    QGIS, ad esempio su Windows:
 
    ```text
-   %APPDATA%\QGIS\QGIS4\profiles\default\python\plugins\ncr
+   %APPDATA%\QGIS\QGIS4\profiles\default\python\plugins\NCR
    ```
 
    Se si utilizza un profilo diverso da `default`, usare la relativa cartella.
-2. In QGIS aprire **Plugin → Gestisci e installa plugin**, cercare `ncr` e
+2. In QGIS aprire **Plugin → Gestisci e installa plugin**, cercare `NCR` e
    attivarlo.
-3. Avviare **Estrai dati catastali ncr** dal menu **ncr** o dall'icona nella
+3. Avviare **Estrai dati catastali NCR** dal menu **NCR** o dall'icona nella
    barra degli strumenti.
 
 Se si modificano i file del plugin mentre QGIS è aperto, ricaricare il plugin
@@ -126,10 +126,10 @@ eventuali duplicati e scarti.
 ### Preparazione e procedura
 
 1. Caricare in QGIS il layer catastale, ad esempio dal servizio WFS, e
-   selezionarlo nel pannello dei layer **prima di aprire ncr**. Il suo nome
+   selezionarlo nel pannello dei layer **prima di aprire NCR**. Il suo nome
    deve essere `CP:CadastralParcel` o `CadastralParcel` e deve contenere
    `INSPIREID_LOCALID`.
-2. Aprire ncr e selezionare **Modulo B**. Il plugin legge gli attributi del
+2. Aprire NCR e selezionare **Modulo B**. Il plugin legge gli attributi del
    layer per costruire gli elenchi dei filtri, senza caricare le geometrie
    in questa prima fase. La lettura è annullabile e può richiedere tempo per
    sorgenti WFS estese.
@@ -257,7 +257,7 @@ problemi di stile sono segnalati nel log di QGIS.
 
 ### Archivi regionali
 
-Gli archivi scaricati sono memorizzati in `ncr/cache_downloads`. Se non è
+Gli archivi scaricati sono memorizzati in `NCR/cache_downloads`. Se non è
 presente una copia nella cartella corrente, il plugin può usare un archivio
 nella precedente posizione `plugins/cache_downloads`.
 
@@ -276,7 +276,7 @@ l'annullamento e occorre attendere che termini prima di chiudere.
 All'inizializzazione il plugin tenta di scaricare l'elenco dei comuni da
 [comuni_belfiore.json](https://raw.githubusercontent.com/AntonioDiSipio/codici_comuni/refs/heads/main/comuni_belfiore.json).
 I dati vengono validati prima di aggiornare
-`ncr/cache/comuni_belfiore_cache.json`. Se il download fallisce, viene usata
+`NCR/cache/comuni_belfiore_cache.json`. Se il download fallisce, viene usata
 la cache valida; se anche questa non è disponibile, il plugin avvisa che le
 informazioni territoriali possono essere incomplete.
 
@@ -294,16 +294,16 @@ informazioni territoriali possono essere incomplete.
 | Situazione | Cosa verificare |
 |---|---|
 | «Scarica prima la Regione» | L'archivio non è disponibile nella cache: selezionare la regione e scaricarla. |
-| Archivio illeggibile o nessun comune | Controllare il messaggio e il log `ncr`; verificare l'archivio e, se necessario, riscaricarlo. |
+| Archivio illeggibile o nessun comune | Controllare il messaggio e il log `NCR`; verificare l'archivio e, se necessario, riscaricarlo. |
 | Errore o risposta HTTP durante il download | Controllare disponibilità del servizio, connessione, proxy e permessi; riprovare senza cancellare preventivamente una cache utile. |
 | Modulo B non selezionabile | Selezionare prima di aprire il plugin un layer vettoriale con il nome richiesto e verificare `INSPIREID_LOCALID`. |
 | Nessun risultato | Controllare filtri, riferimenti, dati disponibili e duplicati; esaminare il riepilogo. |
 | Destinazione non valida o non scrivibile | Controllare geometria, CRS, permessi, capacità del provider e chiusura della modifica del layer. |
-| Informazioni territoriali mancanti | Controllare connessione e cache dei comuni; consultare il log `ncr`. |
-| Icona o modifiche non visibili | Ricaricare il plugin o riavviare QGIS; verificare che la cartella si chiami `ncr`. |
+| Informazioni territoriali mancanti | Controllare connessione e cache dei comuni; consultare il log `NCR`. |
+| Icona o modifiche non visibili | Ricaricare il plugin o riavviare QGIS; verificare che la cartella si chiami `NCR`. |
 
 I dettagli degli scarti sono disponibili nel riepilogo e, quando previsti,
-nel **Pannello messaggi di log** di QGIS, schede `ncr` o `ncr Parser`.
+nel **Pannello messaggi di log** di QGIS, schede `NCR` o `NCR Parser`.
 
 ## Verifica con i servizi
 

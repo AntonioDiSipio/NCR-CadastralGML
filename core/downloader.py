@@ -1,4 +1,4 @@
-# ncr/core/downloader.py
+# NCR/core/downloader.py
 
 from qgis.core import QgsTask, QgsMessageLog, Qgis
 from qgis.PyQt.QtCore import pyqtSignal
@@ -16,11 +16,12 @@ def get_cache_dir():
 
 
 def percorso_cache_regione(zip_filename):
+    nome_sicuro = os.path.basename(str(zip_filename))
     cache_dir = get_cache_dir()
-    percorso = os.path.join(cache_dir, zip_filename)
+    percorso = os.path.join(cache_dir, nome_sicuro)
     if os.path.exists(percorso):
         return percorso
-    vecchia_cache = os.path.join(os.path.dirname(os.path.dirname(cache_dir)), "cache_downloads", zip_filename)
+    vecchia_cache = os.path.join(os.path.dirname(os.path.dirname(cache_dir)), "cache_downloads", nome_sicuro)
     return vecchia_cache if os.path.exists(vecchia_cache) else percorso
 
 
@@ -62,7 +63,7 @@ def scarica_archivio(url, dest_path, aggiorna, timeout):
                 os.remove(file_parziale)
             except OSError as e:
                 QgsMessageLog.logMessage(f"Impossibile rimuovere il download parziale {file_parziale}: {e}",
-                                         "ncr-Downloader", Qgis.Warning)
+                                         "NCR-Downloader", Qgis.Warning)
 
 class DownloadTask(QgsTask):
     """
@@ -93,7 +94,7 @@ class DownloadTask(QgsTask):
                     ultima_percentuale = percentuale
 
         try:
-            QgsMessageLog.logMessage(f"Avvio download da: {self.url}", "ncr-Downloader", Qgis.Info)
+            QgsMessageLog.logMessage(f"Avvio download da: {self.url}", "NCR-Downloader", Qgis.Info)
             scarica_archivio(self.url, self.dest_path, aggiorna, 600)
             return True
         except DownloadAnnullato:

@@ -1,4 +1,4 @@
-# ncr/processing/extractor_feature.py
+# NCR/processing/extractor_feature.py
 
 import os
 import sqlite3
@@ -9,8 +9,8 @@ from qgis.core import (QgsProject, QgsVectorLayer, QgsFeature, QgsFields, QgsFea
                      QgsField, QgsMessageLog, Qgis, NULL, QgsVectorFileWriter,
                      QgsCoordinateTransformContext, QgsCoordinateReferenceSystem, QgsCoordinateTransform,
                      QgsGeometry, QgsMapLayer, QgsVectorDataProvider)
-from qgis.PyQt.QtWidgets import QApplication, QMessageBox, QProgressDialog
-from qgis.PyQt.QtCore import Qt
+from qgis.PyQt.QtWidgets import QApplication, QMessageBox, QProgressDialog, QWidget, QHBoxLayout, QProgressBar
+from qgis.PyQt.QtCore import Qt, QEvent
 
 try:
     from qgis.PyQt.QtCore import QVariant
@@ -20,11 +20,152 @@ except ImportError:
     FIELD_TYPE_STRING = QMetaType.Type.QString
 
 from ..core.parser import parse_ncr, is_riga_spuria
-from ..core.constants import CRS_OUTPUT
+from ..core.constants import CRS_OUTPUT, NOMI_PROVINCE
 
 CAMPO_INPUT = "INSPIREID_LOCALID"
 CAMPI_OUTPUT = ["codice_istat", "regione", "provincia", "comune", "sezione", "foglio", "allegato", "sviluppo", "particella"]
 CAMPI_DA_ELIMINARE = ["INSPIREID_NAMESPACE", "LABEL", "ADMINISTRATIVEUNIT", "nationalcadastralreference", "NATIONALCADASTRALREFERENCE", "INSPIREID_LOCALID"]
+
+class ProgressDialogNCR(QProgressDialog):
+    """Finestra di avanzamento non modale con pulsante Riduci a icona e barra nella status bar di QGIS."""
+
+    def __init__(self, labelText, cancelButtonText, minimum, maximum, parent=None):
+        super().__init__(labelText, cancelButtonText, minimum, maximum, parent)
+        try:
+            self.setWindowModality(Qt.WindowModality.NonModal)
+            self.setWindowFlags(self.windowFlags() | Qt.WindowType.WindowMinimizeButtonHint)
+        except AttributeError:
+            self.setWindowModality(Qt.NonModal)
+            self.setWindowFlags(self.windowFlags() | Qt.WindowMinimizeButtonHint)
+
+        self._status_widget = None
+        self._status_bar_prog = None
+        self._main_window = parent
+
+    def _crea_status_widget(self):
+        if self._status_widget is not None or self._main_window is None:
+            return
+        status_bar = getattr(self._main_window, "statusBar", lambda: None)()
+        if status_bar is None:
+            return
+
+        widget = QWidget()
+        try:
+            widget.setCursor(Qt.CursorShape.PointingHandCursor)
+        except AttributeError:
+            widget.setCursor(Qt.PointingHandCursor)
+        widget.setToolTip("Clicca per riaprire la finestra di avanzamento")
+        widget.mousePressEvent = lambda _event: self._ripristina_da_status()
+
+        layout = QHBoxLayout(widget)
+        layout.setContentsMargins(4, 0, 4, 0)
+        layout.setSpacing(0)
+
+        self._status_bar_prog = QProgressBar()
+        self._status_bar_prog.setFixedWidth(120)
+        self._status_bar_prog.setFixedHeight(16)
+        self._status_bar_prog.setRange(self.minimum(), self.maximum())
+        self._status_bar_prog.setValue(self.value())
+
+        try:
+            transparent_attr = Qt.WidgetAttribute.WA_TransparentForMouseEvents
+        except AttributeError:
+            transparent_attr = Qt.WA_TransparentForMouseEvents
+        self._status_bar_prog.setAttribute(transparent_attr, True)
+
+        layout.addWidget(self._status_bar_prog)
+
+        status_bar.insertWidget(0, widget)
+        self._status_widget = widget
+
+    @staticmethod
+    def _tronca_testo(testo, max_len=45):
+        testo = (testo or "").replace("\n", " ").strip()
+        return testo if len(testo) <= max_len else testo[:max_len - 3] + "..."
+
+    def _rimuovi_status_widget(self):
+        if self._status_widget is not None and self._main_window is not None:
+            status_bar = getattr(self._main_window, "statusBar", lambda: None)()
+            if status_bar is not None:
+                status_bar.removeWidget(self._status_widget)
+            self._status_widget.deleteLater()
+            self._status_widget = None
+            self._status_bar_prog = None
+
+    def _ripristina_da_status(self):
+        self._rimuovi_status_widget()
+        self.showNormal()
+        self.raise_()
+        self.activateWindow()
+
+    def changeEvent(self, event):
+        try:
+            ev_type = QEvent.Type.WindowStateChange
+        except AttributeError:
+            ev_type = QEvent.WindowStateChange
+        if event.type() == ev_type and self.isMinimized():
+            self.hide()
+            self._crea_status_widget()
+        super().changeEvent(event)
+
+    def setValue(self, value):
+        super().setValue(value)
+        if self._status_bar_prog is not None:
+            self._status_bar_prog.setValue(value)
+
+    def setMaximum(self, maximum):
+        super().setMaximum(maximum)
+        if self._status_bar_prog is not None:
+            self._status_bar_prog.setMaximum(maximum)
+
+    def setLabelText(self, text):
+        super().setLabelText(text)
+
+    def closeEvent(self, event):
+        self._rimuovi_status_widget()
+        super().closeEvent(event)
+
+    def close(self):
+        self._rimuovi_status_widget()
+        return super().close()
+
+    def reset(self):
+        self._rimuovi_status_widget()
+        super().reset()
+
+
+def aggiungi_layer_al_progetto(layer, categoria="Particelle"):
+    """Aggiunge il layer al progetto QGIS inserendolo nei sottogruppi Categoria -> Regione -> Provincia."""
+    progetto = QgsProject.instance()
+    regione = provincia = None
+    idx_reg = layer.fields().indexFromName("regione")
+    idx_prov = layer.fields().indexFromName("provincia")
+
+    if idx_reg != -1 and idx_prov != -1:
+        for feat in layer.getFeatures():
+            r = feat[idx_reg]
+            p = feat[idx_prov]
+            if r and p and r != NULL and p != NULL:
+                regione, provincia = str(r).strip(), str(p).strip()
+                break
+
+    if not (regione and provincia):
+        progetto.addMapLayer(layer)
+        return
+
+    progetto.addMapLayer(layer, False)
+    root = progetto.layerTreeRoot()
+    gruppo_cat = root.findGroup(categoria)
+    if gruppo_cat is None:
+        gruppo_cat = root.insertGroup(0, categoria) if categoria == "Fogli" else root.addGroup(categoria)
+    gruppo_reg = gruppo_cat.findGroup(regione) or gruppo_cat.addGroup(regione)
+    nome_provincia = NOMI_PROVINCE.get(provincia.upper(), provincia)
+    gruppo_prov = gruppo_reg.findGroup(nome_provincia) or gruppo_reg.addGroup(nome_provincia)
+    for nodo_esistente in list(gruppo_prov.findLayers()):
+        if nodo_esistente.name() == layer.name():
+            progetto.removeMapLayer(nodo_esistente.layerId())
+    gruppo_prov.addLayer(layer)
+
 
 def valida_layer_destinazione(layer, tipo_geometria, nomi_campi):
     if not isinstance(layer, QgsVectorLayer) or not layer.isValid():
@@ -105,15 +246,15 @@ def applica_stile_qml(layer, nomi_stile=None, etichette=True):
             # Applica lo stile. Ignoriamo il valore di ritorno 'res' perché può essere
             # inaffidabile, riportando 'False' anche quando lo stile viene applicato.
             layer.loadNamedStyle(qml_path, categories)
-            QgsMessageLog.logMessage(f"Tentativo di applicare lo stile QML da: {qml_path}", "ncr", Qgis.Info)
+            QgsMessageLog.logMessage(f"Tentativo di applicare lo stile QML da: {qml_path}", "NCR", Qgis.Info)
             
             if etichette:
                 layer.setLabelsEnabled(True)
             layer.triggerRepaint()
         else:
-            QgsMessageLog.logMessage(f"Nessun file di stile QML trovato nella cartella 'styles'. Stile ignorato.", "ncr", Qgis.Warning)
+            QgsMessageLog.logMessage(f"Nessun file di stile QML trovato nella cartella 'styles'. Stile ignorato.", "NCR", Qgis.Warning)
     except Exception as e:
-        QgsMessageLog.logMessage(f"Errore durante l'applicazione dello stile QML: {str(e)}", "ncr", Qgis.Warning)
+        QgsMessageLog.logMessage(f"Errore durante l'applicazione dello stile QML: {str(e)}", "NCR", Qgis.Warning)
 
 def ottieni_layer_memoria_esistenti(layer_corrente_id):
     return [lyr for l_id, lyr in QgsProject.instance().mapLayers().items() 
@@ -158,7 +299,7 @@ def formatta_scarti(scarti, limite=500):
     """Elenco testuale 'riferimento: motivo' degli scarti per errore (troncato al limite)."""
     righe = [f"{rif}: {motivo}" for rif, motivo in scarti[:limite]]
     if len(scarti) > limite:
-        righe.append(f"... altri {len(scarti) - limite} scarti (vedi il log ncr)")
+        righe.append(f"... altri {len(scarti) - limite} scarti (vedi il log NCR)")
     return "\n".join(righe)
 
 def assicura_campi_output(target_layer):
@@ -234,12 +375,8 @@ def esegui_estrazione(source_layer, filtri):
     # 3. Ciclo di estrazione e filtraggio
     total = source_layer.featureCount()
     total = total if total > 0 else 0
-    progress = QProgressDialog("Modulo B: lettura e filtro delle particelle...", "Annulla", 0, total, iface.mainWindow())
-    try:
-        progress.setWindowModality(Qt.WindowModality.WindowModal)
-    except AttributeError:
-        progress.setWindowModality(Qt.WindowModal)
-    progress.setWindowTitle("ncr - Estrazione Catastale")
+    progress = ProgressDialogNCR("Modulo B: lettura e filtro delle particelle...", "Annulla", 0, total, iface.mainWindow())
+    progress.setWindowTitle("NCR - Estrazione Catastale")
     progress.setAutoClose(False)
     progress.setAutoReset(False)
     progress.show()
@@ -349,13 +486,13 @@ def esegui_estrazione(source_layer, filtri):
     annullato = annullato or progress.wasCanceled()
     progress.close()
     if annullato:
-        iface.messageBar().pushMessage("ncr", "Operazione annullata dall'utente. Nessun dato salvato.",
+        iface.messageBar().pushMessage("NCR", "Operazione annullata dall'utente. Nessun dato salvato.",
                                        Qgis.Warning, 5)
         return
 
     def mostra_risultato(titolo, testo):
         if scarti_errore:
-            QgsMessageLog.logMessage("Scartati per errore:\n" + "\n".join(f"{r}: {m}" for r, m in scarti_errore), "ncr", Qgis.Warning)
+            QgsMessageLog.logMessage("Scartati per errore:\n" + "\n".join(f"{r}: {m}" for r, m in scarti_errore), "NCR", Qgis.Warning)
         box = QMessageBox(QMessageBox.Icon.Information, titolo, testo + f"\nScartati per errore: {len(scarti_errore)}", parent=iface.mainWindow())
         if scarti_errore:
             box.setDetailedText(formatta_scarti(scarti_errore))
@@ -405,7 +542,7 @@ def esegui_estrazione(source_layer, filtri):
     # CASO 2: SALVATAGGIO SU FILE GEOPACKAGE
     elif gpkg_path:
         if not conferma_sovrascritture([(gpkg_path, nome_layer_dinamico)], iface.mainWindow()):
-            iface.messageBar().pushMessage("ncr", "Operazione annullata dall'utente. Nessun dato salvato.",
+            iface.messageBar().pushMessage("NCR", "Operazione annullata dall'utente. Nessun dato salvato.",
                                            Qgis.Warning, 5)
             return
         options = QgsVectorFileWriter.SaveVectorOptions()
@@ -425,13 +562,13 @@ def esegui_estrazione(source_layer, filtri):
 
         dest_layer = QgsVectorLayer(f"{gpkg_path}|layername={nome_layer_dinamico}", nome_layer_dinamico, "ogr")
         applica_stile_qml(dest_layer)
-        QgsProject.instance().addMapLayer(dest_layer)
+        aggiungi_layer_al_progetto(dest_layer)
 
     # CASO 3: LAYER IN MEMORIA TEMPORANEO
     else:
         temp_mem_layer.setName(nome_layer_dinamico)
         applica_stile_qml(temp_mem_layer)
-        QgsProject.instance().addMapLayer(temp_mem_layer)
+        aggiungi_layer_al_progetto(temp_mem_layer)
         dest_layer = temp_mem_layer
 
     mostra_risultato(

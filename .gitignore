@@ -8,6 +8,8 @@ __pycache__/
 *.cache
 
 # Archivi, temporanei e credenziali
+*.gpkg
+*.gpkg-*
 *.zip
 *.7z
 *.tar.gz

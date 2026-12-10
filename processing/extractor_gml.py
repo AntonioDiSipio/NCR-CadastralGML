@@ -1,4 +1,4 @@
-# ncr/processing/extractor_gml.py
+# NCR/processing/extractor_gml.py
 
 import os
 import re
@@ -10,12 +10,12 @@ from qgis.core import (QgsVectorFileWriter, QgsCoordinateTransformContext, QgsCo
 from datetime import datetime
 from qgis.PyQt.QtCore import QVariant, Qt
 from qgis.PyQt.QtWidgets import QApplication, QProgressDialog
-from qgis.core import (Qgis, QgsMessageLog, QgsVectorLayer, QgsFeature,
+from qgis.core import (Qgis, QgsApplication, QgsMessageLog, QgsVectorLayer, QgsFeature,
                      QgsField, QgsFields, QgsProject, NULL)
 
 from .extractor_feature import (applica_stile_qml, aggiungi_features_veloce, leggi_riferimenti_esistenti,
                                 crea_trasformazione, riproietta_geometria, valida_layer_destinazione,
-                                conferma_sovrascritture)
+                                conferma_sovrascritture, aggiungi_layer_al_progetto, ProgressDialogNCR)
 from ..core.belfiore import MAPPA_COMUNI, MAPPA_ISTAT, MAPPA_PROVINCIA, MAPPA_REGIONE
 from ..core.archivi import apri_zip_annidato
 from ..core.downloader import get_cache_dir, percorso_cache_regione, scarica_archivio
@@ -46,13 +46,9 @@ from ..core.constants import BASE_URL_AE, CRS_OUTPUT
 class ProcessoAnnullato(Exception):
     """Sollevata quando l'utente preme Annulla nella barra di avanzamento."""
 
-def crea_progress(parent, titolo="ncr - Modulo A"):
+def crea_progress(parent, titolo="NCR - Modulo A"):
     """Crea la barra di avanzamento modale (indeterminata finché non si conosce il totale)."""
-    progress = QProgressDialog("Avvio...", "Annulla", 0, 0, parent)
-    try:
-        progress.setWindowModality(Qt.WindowModality.WindowModal)
-    except AttributeError:
-        progress.setWindowModality(Qt.WindowModal)
+    progress = ProgressDialogNCR("Avvio...", "Annulla", 0, 0, parent)
     progress.setWindowTitle(titolo)
     progress.setMinimumDuration(0)
     progress.setAutoClose(False)
@@ -65,6 +61,14 @@ def aggiorna_progress(progress, testo=None, valore=None, massimo=None, annullabi
     """Aggiorna la barra, lascia respirare l'interfaccia di QGIS e gestisce l'annullamento."""
     if progress is None:
         return
+    # Supporto per QgsTask (thread in background)
+    if hasattr(progress, "isCanceled") and hasattr(progress, "setProgress"):
+        if massimo is not None and massimo > 0 and valore is not None:
+            progress.setProgress(min(100.0, (valore / massimo) * 100.0))
+        if annullabile and progress.isCanceled():
+            raise ProcessoAnnullato()
+        return
+
     if testo is not None:
         if not annullabile:
             testo += " (salvataggio non interrompibile)"
@@ -88,17 +92,17 @@ def assicura_download_regione(zip_filename, progress=None):
         raise ValueError(f"L'archivio regionale in cache non è valido: {file_zip}. Riscaricare la regione.")
     if not os.path.exists(file_zip):
         url = f"{BASE_URL_AE}{zip_filename}"
-        QgsMessageLog.logMessage(f"Download dataset regionale da: {url}", "ncr", Qgis.Info)
+        QgsMessageLog.logMessage(f"Download dataset regionale da: {url}", "NCR", Qgis.Info)
         def aggiorna(scaricati, totale):
             aggiorna_progress(progress, f"Download di {zip_filename}: {scaricati // (1024 * 1024)} MB",
                               scaricati if totale else None, totale)
         scarica_archivio(url, file_zip, aggiorna, 300)
-        QgsMessageLog.logMessage(f"Dataset {zip_filename} salvato in cache!", "ncr", Qgis.Info)
+        QgsMessageLog.logMessage(f"Dataset {zip_filename} salvato in cache!", "NCR", Qgis.Info)
 
     return file_zip
 
 def scrivi_su_destinazione(mem_layer, nome, gpkg_path, target_layer, nomi_stile, etichette,
-                           progress=None, fase=""):
+                           progress=None, fase="", aggiungi_al_progetto=True):
     """
     Scrive le feature con la stessa logica per particelle e fogli di mappa:
     - layer esistente scelto: accoda (aggiunge i campi mancanti, converte il CRS, salta i riferimenti già presenti);
@@ -138,7 +142,7 @@ def scrivi_su_destinazione(mem_layer, nome, gpkg_path, target_layer, nomi_stile,
         aggiunte = 0
         aggiorna_progress(progress, f"{fase}: preparazione di {totale_feature} feature...", 0, totale_feature, annullabile=False)
         for n, feature in enumerate(mem_layer.getFeatures()):
-            if n % 500 == 0:
+            if n % 25 == 0:
                 aggiorna_progress(progress, valore=n, annullabile=False)
             riferimento = str(feature.attribute("inspireid_localid") or "").strip().upper()
             if riferimento and riferimento in riferimenti_esistenti:
@@ -169,7 +173,10 @@ def scrivi_su_destinazione(mem_layer, nome, gpkg_path, target_layer, nomi_stile,
             aggiunte += len(nuove)
             aggiorna_progress(progress, valore=totale_feature, annullabile=False)
         target_layer.updateExtents()
-        applica_stile_qml(target_layer, nomi_stile, etichette)
+        if aggiungi_al_progetto:
+            applica_stile_qml(target_layer, nomi_stile, etichette)
+        else:
+            risultato["stile_da_applicare"] = (target_layer, nomi_stile, etichette)
         risultato.update(layer=target_layer, aggiunte=aggiunte, totale=target_layer.featureCount())
         return risultato
 
@@ -192,12 +199,17 @@ def scrivi_su_destinazione(mem_layer, nome, gpkg_path, target_layer, nomi_stile,
         mem_layer.setName(nome)
         dest_layer = mem_layer
 
-    applica_stile_qml(dest_layer, nomi_stile, etichette)
-    QgsProject.instance().addMapLayer(dest_layer)
+    categoria = "Fogli" if any("fogli" in s.lower() for s in (nomi_stile or [])) else "Particelle"
+    if aggiungi_al_progetto:
+        applica_stile_qml(dest_layer, nomi_stile, etichette)
+        aggiungi_layer_al_progetto(dest_layer, categoria=categoria)
+    else:
+        dest_layer.moveToThread(QgsApplication.instance().thread())
+        risultato["layer_da_aggiungere"] = (dest_layer, nomi_stile, etichette, categoria)
     risultato.update(layer=dest_layer, totale=dest_layer.featureCount())
     return risultato
 
-def costruisci_layer_da_zip_regionale(zip_regionale_path, codice_belfiore_input, nome_layer_custom=None, gpkg_path=None, target_layer=None, target_layer_fogli=None, progress=None, provincia=None):
+def costruisci_layer_da_zip_regionale(zip_regionale_path, codice_belfiore_input, nome_layer_custom=None, gpkg_path=None, target_layer=None, target_layer_fogli=None, progress=None, provincia=None, conferma_gia_chiesta=False, aggiungi_al_progetto=True):
     """
     Funzione principale del Modulo A. Scansiona gli ZIP, estrae i GML del comune richiesto
     e costruisce un QgsVectorLayer completo di attributi parsati.
@@ -213,7 +225,7 @@ def costruisci_layer_da_zip_regionale(zip_regionale_path, codice_belfiore_input,
     if '(' in cod_target and ')' in cod_target:
         cod_target = cod_target.split('(')[-1].split(')')[0].strip()
 
-    if not cod_target or len(cod_target) != 4:
+    if cod_target != "ALL" and (not cod_target or len(cod_target) != 4):
         raise Exception(f"Codice Belfiore non valido: '{cod_target}'. Impossibile individuare il Comune.")
         
     # Definisce i campi di destinazione una sola volta, all'inizio.
@@ -258,7 +270,7 @@ def costruisci_layer_da_zip_regionale(zip_regionale_path, codice_belfiore_input,
         if target_layer.id() == target_layer_fogli.id() or stessa_sorgente:
             raise ValueError("I layer di destinazione delle particelle e dei fogli devono essere distinti.")
 
-    QgsMessageLog.logMessage(f"Ricerca esatta per Codice Belfiore: '{cod_target}'", "ncr", Qgis.Info)
+    QgsMessageLog.logMessage(f"Ricerca esatta per Codice Belfiore: '{cod_target}'", "NCR", Qgis.Info)
 
     def elabora_file_gml(zip_obj, nome_gml):
         aggiorna_progress(progress, f"Lettura di {os.path.basename(nome_gml)}...")
@@ -277,7 +289,7 @@ def costruisci_layer_da_zip_regionale(zip_regionale_path, codice_belfiore_input,
                 try:
                     os.remove(temp_gml_path)
                 except OSError as e:
-                    QgsMessageLog.logMessage(f"Impossibile rimuovere il file temporaneo {temp_gml_path}: {e}", "ncr", Qgis.Warning)
+                    QgsMessageLog.logMessage(f"Impossibile rimuovere il file temporaneo {temp_gml_path}: {e}", "NCR", Qgis.Warning)
 
     def leggi_layer_gml(layer_gml, nome_gml):
         if layer_gml.isValid():
@@ -290,7 +302,7 @@ def costruisci_layer_da_zip_regionale(zip_regionale_path, codice_belfiore_input,
 
             for feat in layer_gml.getFeatures():
                 report["lette"] += 1
-                if report["lette"] % 500 == 0:
+                if report["lette"] % 25 == 0:
                     aggiorna_progress(progress, f"Lettura dei file GML ({report['file_gml']} file): "
                                                 f"{report['lette']} elementi letti...")
                 ref_val = feat.attribute(idx_ref_gml)
@@ -356,7 +368,7 @@ def costruisci_layer_da_zip_regionale(zip_regionale_path, codice_belfiore_input,
                 continue
             with apri_zip_annidato(main_zip, nome_prov_zip) as prov_zip:
                 for nome_comune_zip in (f for f in prov_zip.namelist() if f.lower().endswith('.zip')):
-                    if cod_target.upper() not in nome_comune_zip.upper():
+                    if cod_target != "ALL" and cod_target.upper() not in nome_comune_zip.upper():
                         continue
 
                     trovato_comune = True
@@ -367,8 +379,9 @@ def costruisci_layer_da_zip_regionale(zip_regionale_path, codice_belfiore_input,
                                     elabora_file_gml(zip_foglio, gml_name)
                         for gml_name in (f for f in zip_comune.namelist() if f.lower().endswith('.gml') and not f.lower().endswith('_pt.gml')):
                             elabora_file_gml(zip_comune, gml_name)
-                    break
-            if trovato_comune:
+                    if cod_target != "ALL":
+                        break
+            if trovato_comune and cod_target != "ALL":
                 break
 
     if not trovato_comune:
@@ -391,22 +404,32 @@ def costruisci_layer_da_zip_regionale(zip_regionale_path, codice_belfiore_input,
         destinazioni.append((gpkg_path, titolo_layer))
     if report["fogli_mappa"] and gpkg_fogli and not target_layer_fogli:
         destinazioni.append((gpkg_fogli, nome_fogli))
-    if not conferma_sovrascritture(destinazioni, progress):
+    if not conferma_gia_chiesta and not conferma_sovrascritture(destinazioni, progress):
         raise ProcessoAnnullato()
 
     aggiorna_progress(progress, "Preparazione al salvataggio...")
-    if progress is not None:
+    if progress is not None and hasattr(progress, "setCancelButton"):
         progress.setCancelButton(None)
         aggiorna_progress(progress, "Salvataggio in corso...", annullabile=False)
     try:
         res_part = scrivi_su_destinazione(layer_particelle, titolo_layer, gpkg_path,
-                                          target_layer, None, True, progress, "Particelle")
+                                          target_layer, None, True, progress, "Particelle",
+                                          aggiungi_al_progetto=aggiungi_al_progetto)
+        if "layer_da_aggiungere" in res_part:
+            report.setdefault("layers_da_aggiungere", []).append(res_part["layer_da_aggiungere"])
+        if "stile_da_applicare" in res_part:
+            report.setdefault("stili_da_applicare", []).append(res_part["stile_da_applicare"])
         report.update(aggiunte=res_part["aggiunte"], duplicate=res_part["duplicate"], layer_totale=res_part["totale"])
         report["scarti"].extend(res_part["scarti"])
 
         if report["fogli_mappa"]:
             res_fogli = scrivi_su_destinazione(layer_fogli, nome_fogli, gpkg_fogli,
-                                               target_layer_fogli, ["stile_fogli.qml"], False, progress, "Fogli di mappa")
+                                               target_layer_fogli, ["stile_fogli.qml"], False, progress, "Fogli di mappa",
+                                               aggiungi_al_progetto=aggiungi_al_progetto)
+            if "layer_da_aggiungere" in res_fogli:
+                report.setdefault("layers_da_aggiungere", []).append(res_fogli["layer_da_aggiungere"])
+            if "stile_da_applicare" in res_fogli:
+                report.setdefault("stili_da_applicare", []).append(res_fogli["stile_da_applicare"])
             report.update(fogli_aggiunti=res_fogli["aggiunte"], fogli_duplicati=res_fogli["duplicate"],
                           layer_fogli=res_fogli["layer"].name(), fogli_totale=res_fogli["totale"])
             report["scarti"].extend((r, f"foglio: {m}") for r, m in res_fogli["scarti"])
