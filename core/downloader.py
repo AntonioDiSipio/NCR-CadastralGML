@@ -17,12 +17,7 @@ def get_cache_dir():
 
 def percorso_cache_regione(zip_filename):
     nome_sicuro = os.path.basename(str(zip_filename))
-    cache_dir = get_cache_dir()
-    percorso = os.path.join(cache_dir, nome_sicuro)
-    if os.path.exists(percorso):
-        return percorso
-    vecchia_cache = os.path.join(os.path.dirname(os.path.dirname(cache_dir)), "cache_downloads", nome_sicuro)
-    return vecchia_cache if os.path.exists(vecchia_cache) else percorso
+    return os.path.join(get_cache_dir(), nome_sicuro)
 
 
 class DownloadAnnullato(Exception):
