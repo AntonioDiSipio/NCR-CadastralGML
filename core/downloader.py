@@ -63,7 +63,7 @@ def scarica_archivio(url, dest_path, aggiorna, timeout):
                 os.remove(file_parziale)
             except OSError as e:
                 QgsMessageLog.logMessage(f"Impossibile rimuovere il download parziale {file_parziale}: {e}",
-                                         "NCR-Downloader", Qgis.Warning)
+                                         "NCR-Downloader", Qgis.MessageLevel.Warning)
 
 class DownloadTask(QgsTask):
     """
@@ -94,7 +94,7 @@ class DownloadTask(QgsTask):
                     ultima_percentuale = percentuale
 
         try:
-            QgsMessageLog.logMessage(f"Avvio download da: {self.url}", "NCR-Downloader", Qgis.Info)
+            QgsMessageLog.logMessage(f"Avvio download da: {self.url}", "NCR-Downloader", Qgis.MessageLevel.Info)
             scarica_archivio(self.url, self.dest_path, aggiorna, 600)
             return True
         except DownloadAnnullato:

@@ -1,7 +1,6 @@
 # NCR/ncr_plugin.py
 
 import os
-from qgis.PyQt.QtCore import QVariant
 from qgis.PyQt.QtWidgets import QMessageBox
 from qgis.PyQt.QtGui import QAction, QIcon # noqa
 from qgis.core import Qgis, QgsApplication, QgsMessageLog, QgsVectorLayer, QgsFeatureRequest, QgsTask, NULL
@@ -136,7 +135,7 @@ class EstrazioneNCRTask(QgsTask):
         if self.annullato:
             self.plugin.iface.messageBar().pushMessage(
                 "NCR-CadastralGML", "Operazione annullata prima del salvataggio. Nessun dato salvato.",
-                Qgis.Warning, 8)
+                Qgis.MessageLevel.Warning, 8)
             return
         if not result:
             messaggio_errore = f"Si è verificato un errore: {self.errore}"
@@ -175,7 +174,7 @@ class NCRPlugin:
             if not MAPPA_COMUNI:
                 self.iface.messageBar().pushMessage(
                     "NCR-CadastralGML", "Dati dei comuni non disponibili: alcuni attributi territoriali potrebbero mancare. "
-                    "Verificare la connessione e il log NCR-CadastralGML.", Qgis.Warning, 10)
+                    "Verificare la connessione e il log NCR-CadastralGML.", Qgis.MessageLevel.Warning, 10)
             # Nessuna esclusione: nel Modulo A anche il layer attivo può essere una destinazione valida
             layers_target = ottieni_layer_memoria_esistenti("")
             dialog = DialogFiltroCatastoAvanzato([], layers_target, self.iface.mainWindow(), leggi_record_filtri)
@@ -207,7 +206,7 @@ class NCRPlugin:
                         if risp != QMessageBox.StandardButton.Yes:
                             self.iface.messageBar().pushMessage(
                                 "NCR-CadastralGML", "Operazione annullata prima del salvataggio. Nessun dato salvato.",
-                                Qgis.Warning, 8)
+                                Qgis.MessageLevel.Warning, 8)
                             return
 
                     task = EstrazioneNCRTask(
@@ -218,7 +217,7 @@ class NCRPlugin:
                     self._active_tasks.append(task)
                     QgsApplication.taskManager().addTask(task)
                     self.iface.messageBar().pushMessage(
-                        "NCR-CadastralGML", f"Estrazione '{nome_layer}' avviata in background.", Qgis.Info, 5)
+                        "NCR-CadastralGML", f"Estrazione '{nome_layer}' avviata in background.", Qgis.MessageLevel.Info, 5)
                     return
 
                 elif sorgente_info["tipo"] == "MODULO_B":
@@ -268,8 +267,8 @@ class NCRPlugin:
         if report["scarti"]:
             QgsMessageLog.logMessage(
                 "Scartate per errore:\n" + "\n".join(f"{r}: {m}" for r, m in report["scarti"]),
-                "NCR-CadastralGML", Qgis.Warning)
-        QgsMessageLog.logMessage(messaggio, "NCR-CadastralGML", Qgis.Info)
+                "NCR-CadastralGML", Qgis.MessageLevel.Warning)
+        QgsMessageLog.logMessage(messaggio, "NCR-CadastralGML", Qgis.MessageLevel.Info)
         box = QMessageBox(QMessageBox.Icon.Information, "Modulo A Completato", messaggio, parent=self.iface.mainWindow())
         if report["scarti"]:
             box.setDetailedText(formatta_scarti(report["scarti"]))

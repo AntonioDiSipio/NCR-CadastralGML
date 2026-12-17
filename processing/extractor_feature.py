@@ -13,8 +13,8 @@ from qgis.PyQt.QtWidgets import QApplication, QMessageBox, QProgressDialog, QWid
 from qgis.PyQt.QtCore import Qt, QEvent
 
 try:
-    from qgis.PyQt.QtCore import QVariant
-    FIELD_TYPE_STRING = QVariant.String
+    from qgis.PyQt.QtCore import QMetaType
+    FIELD_TYPE_STRING = QMetaType.Type.QString
 except ImportError:
     from qgis.PyQt.QtCore import QMetaType
     FIELD_TYPE_STRING = QMetaType.Type.QString
@@ -179,10 +179,10 @@ def valida_layer_destinazione(layer, tipo_geometria, nomi_campi):
     if layer.readOnly():
         raise ValueError(f"Il layer di destinazione '{layer.name()}' è in sola lettura.")
     provider = layer.dataProvider()
-    if not provider or not provider.capabilities() & QgsVectorDataProvider.AddFeatures:
+    if not provider or not provider.capabilities() & QgsVectorDataProvider.Capability.AddFeatures:
         raise ValueError(f"Il layer di destinazione '{layer.name()}' non consente l'aggiunta di feature.")
     mancanti = [nome for nome in nomi_campi if layer.fields().lookupField(nome) == -1]
-    if mancanti and not provider.capabilities() & QgsVectorDataProvider.AddAttributes:
+    if mancanti and not provider.capabilities() & QgsVectorDataProvider.Capability.AddAttributes:
         raise ValueError(f"Il layer di destinazione '{layer.name()}' non consente di aggiungere i campi richiesti: {', '.join(mancanti)}.")
 
 def conferma_sovrascritture(destinazioni, parent=None):
@@ -242,19 +242,19 @@ def applica_stile_qml(layer, nomi_stile=None, etichette=True):
                 break
 
         if qml_path:
-            categories = QgsMapLayer.Symbology | QgsMapLayer.Labeling
+            categories = QgsMapLayer.StyleCategory.Symbology | QgsMapLayer.StyleCategory.Labeling
             # Applica lo stile. Ignoriamo il valore di ritorno 'res' perché può essere
             # inaffidabile, riportando 'False' anche quando lo stile viene applicato.
             layer.loadNamedStyle(qml_path, categories)
-            QgsMessageLog.logMessage(f"Tentativo di applicare lo stile QML da: {qml_path}", "NCR-CadastralGML", Qgis.Info)
+            QgsMessageLog.logMessage(f"Tentativo di applicare lo stile QML da: {qml_path}", "NCR-CadastralGML", Qgis.MessageLevel.Info)
             
             if etichette:
                 layer.setLabelsEnabled(True)
             layer.triggerRepaint()
         else:
-            QgsMessageLog.logMessage(f"Nessun file di stile QML trovato nella cartella 'styles'. Stile ignorato.", "NCR-CadastralGML", Qgis.Warning)
+            QgsMessageLog.logMessage(f"Nessun file di stile QML trovato nella cartella 'styles'. Stile ignorato.", "NCR-CadastralGML", Qgis.MessageLevel.Warning)
     except Exception as e:
-        QgsMessageLog.logMessage(f"Errore durante l'applicazione dello stile QML: {str(e)}", "NCR-CadastralGML", Qgis.Warning)
+        QgsMessageLog.logMessage(f"Errore durante l'applicazione dello stile QML: {str(e)}", "NCR-CadastralGML", Qgis.MessageLevel.Warning)
 
 def ottieni_layer_memoria_esistenti(layer_corrente_id):
     return [lyr for l_id, lyr in QgsProject.instance().mapLayers().items() 
@@ -487,12 +487,12 @@ def esegui_estrazione(source_layer, filtri):
     progress.close()
     if annullato:
         iface.messageBar().pushMessage("NCR", "Operazione annullata dall'utente. Nessun dato salvato.",
-                                       Qgis.Warning, 5)
+                                       Qgis.MessageLevel.Warning, 5)
         return
 
     def mostra_risultato(titolo, testo):
         if scarti_errore:
-            QgsMessageLog.logMessage("Scartati per errore:\n" + "\n".join(f"{r}: {m}" for r, m in scarti_errore), "NCR-CadastralGML", Qgis.Warning)
+            QgsMessageLog.logMessage("Scartati per errore:\n" + "\n".join(f"{r}: {m}" for r, m in scarti_errore), "NCR-CadastralGML", Qgis.MessageLevel.Warning)
         box = QMessageBox(QMessageBox.Icon.Information, titolo, testo + f"\nScartati per errore: {len(scarti_errore)}", parent=iface.mainWindow())
         if scarti_errore:
             box.setDetailedText(formatta_scarti(scarti_errore))
@@ -543,7 +543,7 @@ def esegui_estrazione(source_layer, filtri):
     elif gpkg_path:
         if not conferma_sovrascritture([(gpkg_path, nome_layer_dinamico)], iface.mainWindow()):
             iface.messageBar().pushMessage("NCR-CadastralGML", "Operazione annullata dall'utente. Nessun dato salvato.",
-                                           Qgis.Warning, 5)
+                                           Qgis.MessageLevel.Warning, 5)
             return
         options = QgsVectorFileWriter.SaveVectorOptions()
         options.driverName = "GPKG"

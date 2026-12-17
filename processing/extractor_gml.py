@@ -8,7 +8,7 @@ import zipfile
 from qgis.core import (QgsVectorFileWriter, QgsCoordinateTransformContext, QgsCoordinateReferenceSystem,
                        QgsCoordinateTransform, QgsProject)
 from datetime import datetime
-from qgis.PyQt.QtCore import QVariant, Qt
+from qgis.PyQt.QtCore import QMetaType, Qt
 from qgis.PyQt.QtWidgets import QApplication, QProgressDialog
 from qgis.core import (Qgis, QgsApplication, QgsMessageLog, QgsVectorLayer, QgsFeature,
                      QgsField, QgsFields, QgsProject, NULL)
@@ -92,12 +92,12 @@ def assicura_download_regione(zip_filename, progress=None):
         raise ValueError(f"L'archivio regionale in cache non è valido: {file_zip}. Riscaricare la regione.")
     if not os.path.exists(file_zip):
         url = f"{BASE_URL_AE}{zip_filename}"
-        QgsMessageLog.logMessage(f"Download dataset regionale da: {url}", "NCR-CadastralGML", Qgis.Info)
+        QgsMessageLog.logMessage(f"Download dataset regionale da: {url}", "NCR-CadastralGML", Qgis.MessageLevel.Info)
         def aggiorna(scaricati, totale):
             aggiorna_progress(progress, f"Download di {zip_filename}: {scaricati // (1024 * 1024)} MB",
                               scaricati if totale else None, totale)
         scarica_archivio(url, file_zip, aggiorna, 300)
-        QgsMessageLog.logMessage(f"Dataset {zip_filename} salvato in cache!", "NCR-CadastralGML", Qgis.Info)
+        QgsMessageLog.logMessage(f"Dataset {zip_filename} salvato in cache!", "NCR-CadastralGML", Qgis.MessageLevel.Info)
 
     return file_zip
 
@@ -230,11 +230,11 @@ def costruisci_layer_da_zip_regionale(zip_regionale_path, codice_belfiore_input,
         
     # Definisce i campi di destinazione una sola volta, all'inizio.
     campi_destinazione = QgsFields()
-    campi_destinazione.append(QgsField("inspireid_localid", QVariant.String))
-    campi_destinazione.append(QgsField("timestamp", QVariant.String))
+    campi_destinazione.append(QgsField("inspireid_localid", QMetaType.Type.QString))
+    campi_destinazione.append(QgsField("timestamp", QMetaType.Type.QString))
     campi_ncr = ["codice_istat", "regione", "provincia", "comune", "sezione", "foglio", "allegato", "sviluppo", "particella"]
     for nome_campo in campi_ncr:
-        campi_destinazione.append(QgsField(nome_campo, QVariant.String))
+        campi_destinazione.append(QgsField(nome_campo, QMetaType.Type.QString))
 
     # I fogli di mappa non hanno il campo "particella"
     campi_fogli = QgsFields()
@@ -270,7 +270,7 @@ def costruisci_layer_da_zip_regionale(zip_regionale_path, codice_belfiore_input,
         if target_layer.id() == target_layer_fogli.id() or stessa_sorgente:
             raise ValueError("I layer di destinazione delle particelle e dei fogli devono essere distinti.")
 
-    QgsMessageLog.logMessage(f"Ricerca esatta per Codice Belfiore: '{cod_target}'", "NCR-CadastralGML", Qgis.Info)
+    QgsMessageLog.logMessage(f"Ricerca esatta per Codice Belfiore: '{cod_target}'", "NCR-CadastralGML", Qgis.MessageLevel.Info)
 
     def elabora_file_gml(zip_obj, nome_gml):
         aggiorna_progress(progress, f"Lettura di {os.path.basename(nome_gml)}...")
@@ -289,7 +289,7 @@ def costruisci_layer_da_zip_regionale(zip_regionale_path, codice_belfiore_input,
                 try:
                     os.remove(temp_gml_path)
                 except OSError as e:
-                    QgsMessageLog.logMessage(f"Impossibile rimuovere il file temporaneo {temp_gml_path}: {e}", "NCR-CadastralGML", Qgis.Warning)
+                    QgsMessageLog.logMessage(f"Impossibile rimuovere il file temporaneo {temp_gml_path}: {e}", "NCR-CadastralGML", Qgis.MessageLevel.Warning)
 
     def leggi_layer_gml(layer_gml, nome_gml):
         if layer_gml.isValid():

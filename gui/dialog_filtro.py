@@ -287,11 +287,11 @@ class DialogFiltroCatastoAvanzato(QDialog):
                 try:
                     self.records = self.carica_record(active_layer, progress)
                 except ProcessoAnnullato:
-                    iface.messageBar().pushMessage("NCR-CadastralGML", "Lettura dei filtri annullata.", Qgis.Warning, 5)
+                    iface.messageBar().pushMessage("NCR-CadastralGML", "Lettura dei filtri annullata.", Qgis.MessageLevel.Warning, 5)
                     self.radio_modulo_a.setChecked(True)
                     return
                 except Exception as e:
-                    QgsMessageLog.logMessage(f"Errore durante la scansione del layer: {e}", "NCR-CadastralGML", Qgis.Warning)
+                    QgsMessageLog.logMessage(f"Errore durante la scansione del layer: {e}", "NCR-CadastralGML", Qgis.MessageLevel.Warning)
                     QMessageBox.critical(self, "Errore Modulo B", f"Impossibile leggere i filtri dal layer: {e}")
                     self.radio_modulo_a.setChecked(True)
                     return
@@ -330,7 +330,7 @@ class DialogFiltroCatastoAvanzato(QDialog):
             self.annulla_download_regione()
             iface.messageBar().pushMessage(
                 "Download", "Attendere il termine dell'annullamento prima di chiudere la finestra.",
-                Qgis.Warning, 5)
+                Qgis.MessageLevel.Warning, 5)
             return
         super().done(result)
 
@@ -339,7 +339,7 @@ class DialogFiltroCatastoAvanzato(QDialog):
 
     def avvia_download_regione(self):
         if self.download_task is not None:
-            iface.messageBar().pushMessage("Download", "È già in corso un download regionale.", Qgis.Warning, 5)
+            iface.messageBar().pushMessage("Download", "È già in corso un download regionale.", Qgis.MessageLevel.Warning, 5)
             return
         zip_filename = self.combo_regione.currentData()
         regione_nome = self.combo_regione.currentText()
@@ -366,7 +366,7 @@ class DialogFiltroCatastoAvanzato(QDialog):
         self.download_task.download_complete.connect(self.fine_download_regione)
         
         QgsApplication.taskManager().addTask(self.download_task)
-        iface.messageBar().pushMessage("Download", f"Download di {regione_nome} avviato in background.", level=Qgis.Info, duration=5)
+        iface.messageBar().pushMessage("Download", f"Download di {regione_nome} avviato in background.", level=Qgis.MessageLevel.Info, duration=5)
 
     def aggiorna_progresso_download(self, percent):
         self.progresso_download.setRange(0, 100)
@@ -394,7 +394,7 @@ class DialogFiltroCatastoAvanzato(QDialog):
             self.progresso_download.hide()
             if "canceled" in error_message.lower():
                 self.stato_download.setText("Download annullato; l'eventuale archivio precedente è stato conservato.")
-                iface.messageBar().pushMessage("Download", "Download annullato.", level=Qgis.Warning, duration=5)
+                iface.messageBar().pushMessage("Download", "Download annullato.", level=Qgis.MessageLevel.Warning, duration=5)
             else:
                 self.stato_download.setText("Download non completato.")
                 dettagli = error_message or "Nessun dettaglio disponibile; consultare il log NCR-CadastralGML."
@@ -421,7 +421,7 @@ class DialogFiltroCatastoAvanzato(QDialog):
                                 province_trovate.add(prov_code)
             except Exception as e:
                 errore_lettura = f"{type(e).__name__}: {e}"
-                QgsMessageLog.logMessage(f"Errore lettura ZIP regionale: {str(e)}", "NCR-CadastralGML", Qgis.Warning)
+                QgsMessageLog.logMessage(f"Errore lettura ZIP regionale: {str(e)}", "NCR-CadastralGML", Qgis.MessageLevel.Warning)
 
         self.combo_provincia.setToolTip(errore_lettura or "")
         if errore_lettura:
@@ -464,7 +464,7 @@ class DialogFiltroCatastoAvanzato(QDialog):
 
             except Exception as e:
                 errore_lettura = f"{type(e).__name__}: {e}"
-                QgsMessageLog.logMessage(f"Errore scansione ricorsiva comuni: {str(e)}", "NCR-CadastralGML", Qgis.Warning)
+                QgsMessageLog.logMessage(f"Errore scansione ricorsiva comuni: {str(e)}", "NCR-CadastralGML", Qgis.MessageLevel.Warning)
 
         self.combo_comune_bulk.setToolTip(errore_lettura or "")
         if self.combo_comune_bulk.count() == 0:
