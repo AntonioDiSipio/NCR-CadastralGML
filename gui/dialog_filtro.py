@@ -2,14 +2,15 @@
 
 import os
 import zipfile 
-from qgis.PyQt.QtWidgets import (QDialog, QVBoxLayout, QHBoxLayout, QCompleter,
+from qgis.PyQt.QtWidgets import (QDialog, QVBoxLayout, QHBoxLayout, QCompleter, QCheckBox,
                              QComboBox, QLineEdit, QPushButton, QFormLayout, 
                              QRadioButton, QFileDialog, QGroupBox, QLabel, QMessageBox, QButtonGroup, QProgressBar)
 from qgis.PyQt.QtCore import Qt
-from qgis.core import QgsMessageLog, Qgis, QgsApplication, QgsTask
+from qgis.core import QgsMessageLog, Qgis, QgsApplication, QgsTask, QgsCoordinateReferenceSystem
+from qgis.gui import QgsProjectionSelectionWidget
 from qgis.utils import iface
 
-from ..core.constants import DATASETS_REGIONI, BASE_URL_AE
+from ..core.constants import DATASETS_REGIONI, BASE_URL_AE, CRS_OUTPUT
 from ..core.archivi import apri_zip_annidato
 from ..core.downloader import DownloadTask, get_cache_dir, percorso_cache_regione
 from ..processing.extractor_feature import is_layer_cadastral_parcel
@@ -97,8 +98,12 @@ class DialogFiltroCatastoAvanzato(QDialog):
             
         self.btn_download_regione = QPushButton("⬇️ Scarica Regione")
         self.btn_download_regione.clicked.connect(self.avvia_download_regione)
+        self.btn_svuota_cache = QPushButton("🗑️ Svuota Cache")
+        self.btn_svuota_cache.setToolTip("Elimina gli archivi ZIP regionali scaricati in cache")
+        self.btn_svuota_cache.clicked.connect(self.svuota_cache_downloads)
         regione_layout.addWidget(self.combo_regione)
         regione_layout.addWidget(self.btn_download_regione)
+        regione_layout.addWidget(self.btn_svuota_cache)
 
         self.combo_provincia = QComboBox()
         self.combo_comune_bulk = QComboBox()
@@ -203,10 +208,24 @@ class DialogFiltroCatastoAvanzato(QDialog):
             if lyr.name().lower().endswith("fogli di mappa"):
                 self.combo_layer_fogli.setCurrentIndex(self.combo_layer_fogli.count() - 1)
 
+        crs_layout = QHBoxLayout()
+        self.check_crs_auto = QCheckBox("Automatico (25832/25833)")
+        self.check_crs_auto.setChecked(True)
+        self.check_crs_auto.setToolTip(
+            "Sceglie automaticamente ETRS89 / UTM 32N (EPSG:25832) o 33N (EPSG:25833) in base alla longitudine dell'area"
+        )
+        self.crs_selector = QgsProjectionSelectionWidget()
+        self.crs_selector.setCrs(QgsCoordinateReferenceSystem(CRS_OUTPUT))
+        self.crs_selector.setEnabled(False)
+        self.check_crs_auto.toggled.connect(self._aggiorna_stato_crs)
+        crs_layout.addWidget(self.check_crs_auto)
+        crs_layout.addWidget(self.crs_selector, 1)
+
         self.radio_nuovo.toggled.connect(self.gestisci_toggle_output)
 
         form_out.addRow(self.radio_nuovo)
         form_out.addRow("File GPKG:", gpkg_layout)
+        form_out.addRow("CRS di output:", crs_layout)
         form_out.addRow(self.radio_aggiorna, self.combo_layer_target)
         form_out.addRow("Layer fogli di mappa (Modulo A):", self.combo_layer_fogli)
 
@@ -302,6 +321,7 @@ class DialogFiltroCatastoAvanzato(QDialog):
 
         self.combo_regione.setEnabled(is_a)
         self.btn_download_regione.setEnabled(is_a and self.download_task is None)
+        self.btn_svuota_cache.setEnabled(is_a and self.download_task is None)
         self.combo_provincia.setEnabled(is_a)
         self.combo_comune_bulk.setEnabled(is_a)
 
@@ -319,9 +339,15 @@ class DialogFiltroCatastoAvanzato(QDialog):
         self.radio_nuovo.setEnabled(True)
         self.radio_aggiorna.setEnabled(bool(self.layer_destinazione_disponibili))
 
+    def _aggiorna_stato_crs(self):
+        nuovo_attivo = self.radio_nuovo.isChecked()
+        self.check_crs_auto.setEnabled(nuovo_attivo)
+        self.crs_selector.setEnabled(nuovo_attivo and not self.check_crs_auto.isChecked())
+
     def gestisci_toggle_output(self, checked):
         self.input_gpkg_path.setEnabled(checked)
         self.btn_browse_gpkg.setEnabled(checked)
+        self._aggiorna_stato_crs()
         self.combo_layer_target.setEnabled(not checked)
         self.combo_layer_fogli.setEnabled(not checked)
 
@@ -352,6 +378,7 @@ class DialogFiltroCatastoAvanzato(QDialog):
         url = f"{base_url}{zip_filename}"
 
         self.btn_download_regione.setEnabled(False)
+        self.btn_svuota_cache.setEnabled(False)
         self.btn_download_regione.setText("Download in corso...")
         self.stato_download.setText(f"Download di {regione_nome} in corso...")
         self.stato_download.show()
@@ -381,6 +408,7 @@ class DialogFiltroCatastoAvanzato(QDialog):
     def fine_download_regione(self, dest_path, success, error_message):
         self.download_task = None
         self.btn_download_regione.setEnabled(self.radio_modulo_a.isChecked())
+        self.btn_svuota_cache.setEnabled(self.radio_modulo_a.isChecked())
         self.btn_download_regione.setText("⬇️ Scarica Regione")
         self.btn_annulla_download.hide()
 
@@ -399,6 +427,72 @@ class DialogFiltroCatastoAvanzato(QDialog):
                 self.stato_download.setText("Download non completato.")
                 dettagli = error_message or "Nessun dettaglio disponibile; consultare il log NCR-CadastralGML."
                 QMessageBox.critical(self, "Errore Download", f"Impossibile scaricare l'archivio.\n\nErrore: {dettagli}")
+
+    def svuota_cache_downloads(self):
+        if self.download_task is not None:
+            QMessageBox.warning(
+                self, "Download in corso",
+                "Attendere o annullare il download in corso prima di svuotare la cache."
+            )
+            return
+
+        cache_dir = self._get_cache_dir()
+        files = []
+        tot_bytes = 0
+        if os.path.isdir(cache_dir):
+            for entry in os.scandir(cache_dir):
+                if entry.is_file():
+                    files.append(entry.path)
+                    try:
+                        tot_bytes += entry.stat().st_size
+                    except OSError:
+                        pass
+
+        if not files:
+            _indici_comuni.clear()
+            QMessageBox.information(self, "Cache vuota", "La cache dei download regionali è già vuota.")
+            return
+
+        mb = tot_bytes / (1024 * 1024)
+        risp = QMessageBox.question(
+            self,
+            "Conferma svuotamento cache",
+            f"Eliminare {len(files)} file dalla cache ({mb:.1f} MB) in:\n{cache_dir}\n\n"
+            "Gli archivi regionali dovranno essere riscaricati al prossimo utilizzo. Continuare?",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        if risp != QMessageBox.StandardButton.Yes:
+            return
+
+        rimossi = 0
+        errori = []
+        for path in files:
+            try:
+                os.remove(path)
+                rimossi += 1
+            except OSError as e:
+                errori.append(f"{os.path.basename(path)}: {e}")
+
+        _indici_comuni.clear()
+        self.aggiorna_province_bulk()
+        self.aggiorna_guida()
+
+        if errori:
+            QgsMessageLog.logMessage(
+                "Errori svuotamento cache:\n" + "\n".join(errori),
+                "NCR-CadastralGML", Qgis.MessageLevel.Warning
+            )
+            QMessageBox.warning(
+                self, "Svuotamento cache parziale",
+                f"Rimossi {rimossi} file su {len(files)}.\n\nImpossibile eliminare:\n" + "\n".join(errori)
+            )
+        else:
+            iface.messageBar().pushMessage(
+                "NCR-CadastralGML",
+                f"Cache svuotata: {rimossi} file eliminati ({mb:.1f} MB liberati).",
+                Qgis.MessageLevel.Info, 5
+            )
 
     def aggiorna_province_bulk(self):
         zip_filename = self.combo_regione.currentData()
@@ -607,6 +701,10 @@ class DialogFiltroCatastoAvanzato(QDialog):
             "sviluppo": self.combo_sviluppo.currentData(),
             "particella": self.input_particella.text().strip() if self.input_particella.text().strip() else None,
             "gpkg_path": self.input_gpkg_path.text().strip() if self.radio_nuovo.isChecked() else None,
+            "crs_output": (
+                "AUTO" if self.check_crs_auto.isChecked()
+                else (self.crs_selector.crs().authid() or self.crs_selector.crs().toWkt())
+            ) if self.radio_nuovo.isChecked() else None,
             "target_layer": self.combo_layer_target.currentData() if self.radio_aggiorna.isChecked() else None,
             "target_layer_fogli": self.combo_layer_fogli.currentData() if self.radio_aggiorna.isChecked() else None
         }

@@ -20,7 +20,7 @@ except ImportError:
     FIELD_TYPE_STRING = QMetaType.Type.QString
 
 from ..core.parser import parse_ncr, is_riga_spuria
-from ..core.constants import CRS_OUTPUT, NOMI_PROVINCE
+from ..core.constants import CRS_OUTPUT, CRS_PER_REGIONE, NOMI_PROVINCE
 
 CAMPO_INPUT = "INSPIREID_LOCALID"
 CAMPI_OUTPUT = ["codice_istat", "regione", "provincia", "comune", "sezione", "foglio", "allegato", "sviluppo", "particella"]
@@ -210,12 +210,45 @@ def conferma_sovrascritture(destinazioni, parent=None):
                                     QMessageBox.StandardButton.No)
     return risposta == QMessageBox.StandardButton.Yes
 
-def crea_trasformazione(crs_sorgente, crs_destinazione):
+def risolvi_crs_output(crs_scelto, crs_sorgente=None, estensione=None, zip_filename=None, transform_context=None):
+    """Determina il QgsCoordinateReferenceSystem di output (supporta 'AUTO' per UTM 32N/33N)."""
+    if crs_scelto and crs_scelto != "AUTO":
+        crs = QgsCoordinateReferenceSystem(crs_scelto)
+        if not crs.isValid():
+            crs = QgsCoordinateReferenceSystem.fromWkt(crs_scelto)
+        if crs.isValid():
+            return crs
+
+    if crs_sorgente and crs_sorgente.isValid() and estensione and not estensione.isEmpty():
+        try:
+            crs_geo = QgsCoordinateReferenceSystem("EPSG:4326")
+            ctx = transform_context if transform_context is not None else QgsProject.instance().transformContext()
+            centro = estensione.center()
+            if crs_sorgente != crs_geo:
+                ct = QgsCoordinateTransform(crs_sorgente, crs_geo, ctx)
+                centro = ct.transform(centro)
+            lon = centro.x()
+            if -180.0 <= lon <= 180.0:
+                return QgsCoordinateReferenceSystem("EPSG:25832" if lon < 12.0 else "EPSG:25833")
+        except Exception:
+            pass
+
+    if zip_filename:
+        nome_reg = os.path.basename(zip_filename).upper().replace(".ZIP", "").replace("-", " ").replace("'", " ")
+        for reg, epsg in CRS_PER_REGIONE.items():
+            if reg.replace("-", " ").replace("'", " ") == nome_reg:
+                return QgsCoordinateReferenceSystem(epsg)
+
+    return QgsCoordinateReferenceSystem(CRS_OUTPUT)
+
+
+def crea_trasformazione(crs_sorgente, crs_destinazione, transform_context=None):
     if not crs_sorgente.isValid() or not crs_destinazione.isValid():
         raise Exception("Impossibile riproiettare le geometrie: CRS sorgente o destinazione non valido.")
     if crs_sorgente == crs_destinazione:
         return None
-    return QgsCoordinateTransform(crs_sorgente, crs_destinazione, QgsProject.instance())
+    ctx = transform_context if transform_context is not None else QgsProject.instance().transformContext()
+    return QgsCoordinateTransform(crs_sorgente, crs_destinazione, ctx)
 
 def riproietta_geometria(geometria, trasformazione, riferimento):
     geometria = QgsGeometry(geometria)
@@ -343,9 +376,11 @@ def esegui_estrazione(source_layer, filtri):
     # --- Inizio Logica Modulo B ---
 
     # 1. Preparazione del layer temporaneo di staging
+    transform_context = QgsProject.instance().transformContext()
     crs_destinazione = (target_layer_selezionato.crs() if target_layer_selezionato
-                        else QgsCoordinateReferenceSystem(CRS_OUTPUT))
-    trasformazione = crea_trasformazione(source_layer.crs(), crs_destinazione)
+                        else risolvi_crs_output(filtri.get("crs_output"), source_layer.crs(),
+                                                source_layer.extent(), transform_context=transform_context))
+    trasformazione = crea_trasformazione(source_layer.crs(), crs_destinazione, transform_context)
     geom_type = source_layer.geometryType()
     geom_str = "Polygon"
     if geom_type == Qgis.GeometryType.Point: geom_str = "Point"
@@ -423,21 +458,9 @@ def esegui_estrazione(source_layer, filtri):
 
         ref = feat[idx_input_src] if idx_input_src != -1 else None
         ref_clean = str(ref).strip().upper() if ref and ref != NULL else ""
-        try:
-            geometria = (riproietta_geometria(feat.geometry(), trasformazione, ref_clean or f"fid {feat.id()}")
-                         if feat.hasGeometry() else None)
-        except Exception:
-            progress.close()
-            raise
-        geom_wkt = bytes(geometria.asWkb()) if geometria else b""
-
         is_speciale = any(k in ref_clean for k in ["STRADA", "ACQUA", "AREA", "FABBR"])
-        if is_speciale:
-            if geom_wkt and geom_wkt in geometrie_gia_nel_target:
-                totale_scartati += 1; continue
-        else:
-            if ref_clean in riferimenti_gia_nel_target or (geom_wkt and geom_wkt in geometrie_gia_nel_target):
-                totale_scartati += 1; continue
+        if not is_speciale and ref_clean in riferimenti_gia_nel_target:
+            totale_scartati += 1; continue
 
         parsed = parse_ncr(ref)
         if not parsed or not parsed.get('is_valid'):
@@ -455,6 +478,17 @@ def esegui_estrazione(source_layer, filtri):
             p_dig = str(particella_f).lstrip('0').upper()
             p_eff = str(parsed.get("particella", "")).upper()
             if p_eff != p_dig: totale_scartati += 1; continue
+
+        try:
+            geometria = (riproietta_geometria(feat.geometry(), trasformazione, ref_clean or f"fid {feat.id()}")
+                         if feat.hasGeometry() else None)
+        except Exception:
+            progress.close()
+            raise
+        geom_wkt = bytes(geometria.asWkb()) if geometria else b""
+
+        if geom_wkt and geom_wkt in geometrie_gia_nel_target:
+            totale_scartati += 1; continue
 
         nuova_feat = QgsFeature()
         nuova_feat.setFields(campi_temp)
@@ -486,7 +520,7 @@ def esegui_estrazione(source_layer, filtri):
     annullato = annullato or progress.wasCanceled()
     progress.close()
     if annullato:
-        iface.messageBar().pushMessage("NCR", "Operazione annullata dall'utente. Nessun dato salvato.",
+        iface.messageBar().pushMessage("NCR-CadastralGML", "Operazione annullata dall'utente. Nessun dato salvato.",
                                        Qgis.MessageLevel.Warning, 5)
         return
 
@@ -555,7 +589,7 @@ def esegui_estrazione(source_layer, filtri):
             options.actionOnExistingFile = QgsVectorFileWriter.CreateOrOverwriteLayer
 
         # La funzione restituisce una tupla, il codice di errore è il primo elemento.
-        result_tuple = QgsVectorFileWriter.writeAsVectorFormatV3(temp_mem_layer, gpkg_path, QgsCoordinateTransformContext(), options)
+        result_tuple = QgsVectorFileWriter.writeAsVectorFormatV3(temp_mem_layer, gpkg_path, transform_context, options)
         error_code = result_tuple[0]
         if error_code != QgsVectorFileWriter.WriterError.NoError:
             raise Exception(f"Errore nella scrittura del file GeoPackage (codice: {error_code}). Dettagli: {result_tuple[1]}")

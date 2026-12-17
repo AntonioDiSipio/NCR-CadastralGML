@@ -3,7 +3,10 @@
 import os
 from qgis.PyQt.QtWidgets import QMessageBox
 from qgis.PyQt.QtGui import QAction, QIcon # noqa
-from qgis.core import Qgis, QgsApplication, QgsMessageLog, QgsVectorLayer, QgsFeatureRequest, QgsTask, NULL
+from qgis.core import (
+    Qgis, QgsApplication, QgsCoordinateReferenceSystem, QgsCoordinateTransform,
+    QgsMessageLog, QgsProject, QgsVectorLayer, QgsFeatureRequest, QgsTask, NULL,
+)
 from qgis.utils import iface
 
 from .core.parser import parse_ncr, is_riga_spuria
@@ -55,7 +58,7 @@ class EstrazioneNCRTask(QgsTask):
     """Task in background per il Modulo A (zero blocchi UI/mouse)."""
 
     def __init__(self, plugin, descrizione, zip_filename, codice_comune, nome_layer,
-                 gpkg_path, target_layer, target_layer_fogli, provincia):
+                 gpkg_path, target_layer, target_layer_fogli, provincia, crs_output=None):
         super().__init__(descrizione, QgsTask.Flag.CanCancel)
         self.plugin = plugin
         self.zip_filename = zip_filename
@@ -65,10 +68,31 @@ class EstrazioneNCRTask(QgsTask):
         self.target_layer = target_layer
         self.target_layer_fogli = target_layer_fogli
         self.provincia = provincia
+        self.crs_output = crs_output
+        # Cattura il transformContext nel main thread per uso thread-safe in run()
+        self.transform_context = QgsProject.instance().transformContext()
+        # Pre-inizializza i CRS comuni nella cache sul main thread (evita race condition su QGIS 4)
+        self._precarica_crs_cache(crs_output)
         self.report = None
         self.annullato = False
         self.errore = None
         self.traceback_str = None
+
+    @staticmethod
+    def _precarica_crs_cache(crs_extra=None):
+        authids = ["EPSG:6706", "EPSG:4326", "EPSG:3857", "EPSG:25832", "EPSG:25833"]
+        if crs_extra and crs_extra != "AUTO" and crs_extra not in authids:
+            c_extra = QgsCoordinateReferenceSystem(crs_extra)
+            if not c_extra.isValid():
+                c_extra = QgsCoordinateReferenceSystem.fromWkt(crs_extra)
+            if c_extra.isValid() and c_extra.authid():
+                authids.append(c_extra.authid())
+        corrotto = any(not QgsCoordinateReferenceSystem(a).toWkt() for a in authids)
+        if corrotto:
+            QgsCoordinateReferenceSystem.invalidateCache()
+            QgsCoordinateTransform.invalidateCache()
+            for a in authids:
+                QgsCoordinateReferenceSystem(a).toWkt()
 
     def run(self):
         import traceback
@@ -102,7 +126,9 @@ class EstrazioneNCRTask(QgsTask):
                         file_zip_regione, cod_c, nome_l, self.gpkg_path,
                         self.target_layer, self.target_layer_fogli,
                         sub_progress, provincia=self.provincia, conferma_gia_chiesta=True,
-                        aggiungi_al_progetto=False
+                        aggiungi_al_progetto=False,
+                        crs_output_authid=self.crs_output,
+                        transform_context=self.transform_context
                     )
                     for k in ("file_gml", "lette", "senza_riferimento", "non_valide",
                               "fogli_mappa", "fogli_non_validi", "valide", "duplicate",
@@ -118,7 +144,9 @@ class EstrazioneNCRTask(QgsTask):
                     file_zip_regione, self.codice_comune, self.nome_layer, self.gpkg_path,
                     self.target_layer, self.target_layer_fogli,
                     self, provincia=self.provincia, conferma_gia_chiesta=True,
-                    aggiungi_al_progetto=False
+                    aggiungi_al_progetto=False,
+                    crs_output_authid=self.crs_output,
+                    transform_context=self.transform_context
                 )
             return True
         except ProcessoAnnullato:
@@ -146,6 +174,12 @@ class EstrazioneNCRTask(QgsTask):
         for layer, nomi_stile, etichette in self.report.get("stili_da_applicare", []):
             applica_stile_qml(layer, nomi_stile, etichette)
         for layer, nomi_stile, etichette, categoria in self.report.get("layers_da_aggiungere", []):
+            # Verifica che il CRS del layer non abbia WKT vuoto in cache
+            auth = layer.crs().authid()
+            if auth and not layer.crs().toWkt():
+                QgsCoordinateReferenceSystem.invalidateCache()
+                QgsCoordinateTransform.invalidateCache()
+                layer.setCrs(QgsCoordinateReferenceSystem(auth))
             applica_stile_qml(layer, nomi_stile, etichette)
             aggiungi_layer_al_progetto(layer, categoria=categoria)
 
@@ -212,7 +246,8 @@ class NCRPlugin:
                     task = EstrazioneNCRTask(
                         self, f"NCR-CadastralGML - Estrazione {nome_layer}", zip_filename, codice_comune,
                         nome_layer, gpkg_path, target_layer, target_layer_fogli,
-                        sorgente_info.get("provincia")
+                        sorgente_info.get("provincia"),
+                        crs_output=filtri.get("crs_output")
                     )
                     self._active_tasks.append(task)
                     QgsApplication.taskManager().addTask(task)

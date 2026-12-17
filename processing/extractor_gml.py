@@ -14,7 +14,7 @@ from qgis.core import (Qgis, QgsApplication, QgsMessageLog, QgsVectorLayer, QgsF
                      QgsField, QgsFields, QgsProject, NULL)
 
 from .extractor_feature import (applica_stile_qml, aggiungi_features_veloce, leggi_riferimenti_esistenti,
-                                crea_trasformazione, riproietta_geometria, valida_layer_destinazione,
+                                crea_trasformazione, riproietta_geometria, risolvi_crs_output, valida_layer_destinazione,
                                 conferma_sovrascritture, aggiungi_layer_al_progetto, ProgressDialogNCR)
 from ..core.belfiore import MAPPA_COMUNI, MAPPA_ISTAT, MAPPA_PROVINCIA, MAPPA_REGIONE
 from ..core.archivi import apri_zip_annidato
@@ -102,7 +102,7 @@ def assicura_download_regione(zip_filename, progress=None):
     return file_zip
 
 def scrivi_su_destinazione(mem_layer, nome, gpkg_path, target_layer, nomi_stile, etichette,
-                           progress=None, fase="", aggiungi_al_progetto=True):
+                           progress=None, fase="", aggiungi_al_progetto=True, transform_context=None):
     """
     Scrive le feature con la stessa logica per particelle e fogli di mappa:
     - layer esistente scelto: accoda (aggiunge i campi mancanti, converte il CRS, salta i riferimenti già presenti);
@@ -130,9 +130,10 @@ def scrivi_su_destinazione(mem_layer, nome, gpkg_path, target_layer, nomi_stile,
 
         aggiorna_progress(progress, f"{fase}: lettura dei riferimenti esistenti...", None, 0, annullabile=False)
         riferimenti_esistenti, _ = leggi_riferimenti_esistenti(target_layer, "inspireid_localid")
+        ctx = transform_context if transform_context is not None else QgsProject.instance().transformContext()
         trasformazione = None
         if mem_layer.crs() != target_layer.crs():
-            trasformazione = QgsCoordinateTransform(mem_layer.crs(), target_layer.crs(), QgsProject.instance())
+            trasformazione = QgsCoordinateTransform(mem_layer.crs(), target_layer.crs(), ctx)
 
         campi_dest = target_layer.fields()
         mappa_dest = [(c.name(), campi_dest.lookupField(c.name())) for c in mem_layer.fields()]
@@ -191,7 +192,8 @@ def scrivi_su_destinazione(mem_layer, nome, gpkg_path, target_layer, nomi_stile,
         else:
             options.actionOnExistingFile = QgsVectorFileWriter.CreateOrOverwriteLayer
 
-        result_tuple = QgsVectorFileWriter.writeAsVectorFormatV3(mem_layer, gpkg_path, QgsCoordinateTransformContext(), options)
+        ctx = transform_context if transform_context is not None else QgsProject.instance().transformContext()
+        result_tuple = QgsVectorFileWriter.writeAsVectorFormatV3(mem_layer, gpkg_path, ctx, options)
         if result_tuple[0] != QgsVectorFileWriter.WriterError.NoError:
             raise Exception(f"Errore nella scrittura del file GeoPackage (codice: {result_tuple[0]}). Dettagli: {result_tuple[1]}")
         dest_layer = QgsVectorLayer(f"{gpkg_path}|layername={nome}", nome, "ogr")
@@ -209,13 +211,14 @@ def scrivi_su_destinazione(mem_layer, nome, gpkg_path, target_layer, nomi_stile,
     risultato.update(layer=dest_layer, totale=dest_layer.featureCount())
     return risultato
 
-def costruisci_layer_da_zip_regionale(zip_regionale_path, codice_belfiore_input, nome_layer_custom=None, gpkg_path=None, target_layer=None, target_layer_fogli=None, progress=None, provincia=None, conferma_gia_chiesta=False, aggiungi_al_progetto=True):
+def costruisci_layer_da_zip_regionale(zip_regionale_path, codice_belfiore_input, nome_layer_custom=None, gpkg_path=None, target_layer=None, target_layer_fogli=None, progress=None, provincia=None, conferma_gia_chiesta=False, aggiungi_al_progetto=True, crs_output_authid=None, transform_context=None):
     """
     Funzione principale del Modulo A. Scansiona gli ZIP, estrae i GML del comune richiesto
     e costruisce un QgsVectorLayer completo di attributi parsati.
     """
     timestamp_elaborazione = datetime.now().isoformat(sep=' ', timespec='seconds')
-    crs_output = QgsCoordinateReferenceSystem(CRS_OUTPUT)
+    ctx = transform_context if transform_context is not None else QgsProject.instance().transformContext()
+    crs_output = None
     report = {"file_gml": 0, "lette": 0, "senza_riferimento": 0, "non_valide": 0, "fogli_mappa": 0,
               "fogli_non_validi": 0,
               "valide": 0, "duplicate": 0, "aggiunte": 0, "layer_totale": None, "scarti": [],
@@ -242,15 +245,16 @@ def costruisci_layer_da_zip_regionale(zip_regionale_path, codice_belfiore_input,
         if campo.name() != "particella":
             campi_fogli.append(QgsField(campo))
 
-    def crea_layer_staging(campi):
-        layer = QgsVectorLayer(f"Polygon?crs={CRS_OUTPUT}", "staging", "memory")
+    def crea_layer_staging(campi, crs):
+        layer = QgsVectorLayer("Polygon", "staging", "memory")
+        layer.setCrs(crs)
         if not layer.isValid() or not layer.dataProvider().addAttributes(list(campi)):
             raise RuntimeError("Impossibile creare il layer temporaneo di elaborazione.")
         layer.updateFields()
         return layer
 
-    layer_particelle = crea_layer_staging(campi_destinazione)
-    layer_fogli = crea_layer_staging(campi_fogli)
+    layer_particelle = None
+    layer_fogli = None
     blocco_particelle, blocco_fogli = [], []
 
     def salva_blocco(layer, blocco):
@@ -285,16 +289,39 @@ def costruisci_layer_da_zip_regionale(zip_regionale_path, codice_belfiore_input,
             leggi_layer_gml(layer_gml, nome_gml)
         finally:
             layer_gml = None
-            if temp_gml_path:
-                try:
-                    os.remove(temp_gml_path)
-                except OSError as e:
-                    QgsMessageLog.logMessage(f"Impossibile rimuovere il file temporaneo {temp_gml_path}: {e}", "NCR-CadastralGML", Qgis.MessageLevel.Warning)
+            import gc
+            import time
+            gc.collect()
+            if temp_gml_path and os.path.exists(temp_gml_path):
+                for tentativo in range(3):
+                    try:
+                        os.remove(temp_gml_path)
+                        break
+                    except OSError as e:
+                        if tentativo < 2:
+                            time.sleep(0.05)
+                        else:
+                            QgsMessageLog.logMessage(
+                                f"Impossibile rimuovere il file temporaneo {temp_gml_path}: {e}",
+                                "NCR-CadastralGML",
+                                Qgis.MessageLevel.Warning,
+                            )
 
     def leggi_layer_gml(layer_gml, nome_gml):
+        nonlocal crs_output, layer_particelle, layer_fogli
         if layer_gml.isValid():
+            if crs_output is None:
+                if target_layer and target_layer.crs().isValid():
+                    crs_output = target_layer.crs()
+                else:
+                    crs_output = risolvi_crs_output(
+                        crs_output_authid, layer_gml.crs(), layer_gml.extent(),
+                        zip_regionale_path, transform_context=ctx
+                    )
+                layer_particelle = crea_layer_staging(campi_destinazione, crs_output)
+                layer_fogli = crea_layer_staging(campi_fogli, crs_output)
             report["file_gml"] += 1
-            trasformazione = crea_trasformazione(layer_gml.crs(), crs_output)
+            trasformazione = crea_trasformazione(layer_gml.crs(), crs_output, ctx)
             
             idx_ref_gml = layer_gml.fields().lookupField("INSPIREID_LOCALID")
             if idx_ref_gml == -1:
@@ -414,7 +441,8 @@ def costruisci_layer_da_zip_regionale(zip_regionale_path, codice_belfiore_input,
     try:
         res_part = scrivi_su_destinazione(layer_particelle, titolo_layer, gpkg_path,
                                           target_layer, None, True, progress, "Particelle",
-                                          aggiungi_al_progetto=aggiungi_al_progetto)
+                                          aggiungi_al_progetto=aggiungi_al_progetto,
+                                          transform_context=ctx)
         if "layer_da_aggiungere" in res_part:
             report.setdefault("layers_da_aggiungere", []).append(res_part["layer_da_aggiungere"])
         if "stile_da_applicare" in res_part:
@@ -425,7 +453,8 @@ def costruisci_layer_da_zip_regionale(zip_regionale_path, codice_belfiore_input,
         if report["fogli_mappa"]:
             res_fogli = scrivi_su_destinazione(layer_fogli, nome_fogli, gpkg_fogli,
                                                target_layer_fogli, ["stile_fogli.qml"], False, progress, "Fogli di mappa",
-                                               aggiungi_al_progetto=aggiungi_al_progetto)
+                                               aggiungi_al_progetto=aggiungi_al_progetto,
+                                               transform_context=ctx)
             if "layer_da_aggiungere" in res_fogli:
                 report.setdefault("layers_da_aggiungere", []).append(res_fogli["layer_da_aggiungere"])
             if "stile_da_applicare" in res_fogli:

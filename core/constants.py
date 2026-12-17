@@ -3,6 +3,36 @@
 BASE_URL_AE = "https://wfs.cartografia.agenziaentrate.gov.it/inspire/wfs/GetDataset.php?dataset="
 CRS_OUTPUT = "EPSG:25833"
 
+CRS_OPZIONI = [
+    ("Automatico (ETRS89 / UTM 32N o 33N per area)", "AUTO"),
+    ("EPSG:25833 - ETRS89 / UTM zone 33N (Centro-Sud / Est)", "EPSG:25833"),
+    ("EPSG:25832 - ETRS89 / UTM zone 32N (Nord-Ovest / Sardegna)", "EPSG:25832"),
+    ("EPSG:6706 - RDN2008 (Geografico nativo)", "EPSG:6706"),
+    ("EPSG:3857 - WGS 84 / Pseudo-Mercator", "EPSG:3857"),
+]
+
+CRS_PER_REGIONE = {
+    "ABRUZZO": "EPSG:25833",
+    "BASILICATA": "EPSG:25833",
+    "CALABRIA": "EPSG:25833",
+    "CAMPANIA": "EPSG:25833",
+    "EMILIA-ROMAGNA": "EPSG:25832",
+    "FRIULI-VENEZIA GIULIA": "EPSG:25833",
+    "LAZIO": "EPSG:25833",
+    "LIGURIA": "EPSG:25832",
+    "LOMBARDIA": "EPSG:25832",
+    "MARCHE": "EPSG:25833",
+    "MOLISE": "EPSG:25833",
+    "PIEMONTE": "EPSG:25832",
+    "PUGLIA": "EPSG:25833",
+    "SARDEGNA": "EPSG:25832",
+    "SICILIA": "EPSG:25833",
+    "TOSCANA": "EPSG:25832",
+    "UMBRIA": "EPSG:25833",
+    "VALLE D'AOSTA": "EPSG:25832",
+    "VENETO": "EPSG:25832",
+}
+
 # Dizionario NOME REGIONE DISPLAY -> PARAMETRO FILE ZIP UFFICIALE
 DATASETS_REGIONI = {
     "ABRUZZO": "ABRUZZO.zip",
