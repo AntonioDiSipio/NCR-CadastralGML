@@ -54,7 +54,7 @@ def indice_comuni_zip(zip_path, provincia=None):
 class DialogFiltroCatastoAvanzato(QDialog):
     def __init__(self, record_estratta, layer_destinazione_disponibili, parent=None, carica_record=None):
         super().__init__(parent)
-        self.setWindowTitle("NCR - Selezione e Filtro Particelle Catastali")
+        self.setWindowTitle("NCR-CadastralGML - Selezione e Filtro Particelle Catastali")
         self.resize(560, 640)
         
         self.records = record_estratta
@@ -283,15 +283,15 @@ class DialogFiltroCatastoAvanzato(QDialog):
                 self.radio_modulo_a.setChecked(True) # Forza il ritorno al Modulo A
                 return
             if self.carica_record is not None:
-                progress = crea_progress(self, titolo="NCR - Lettura filtri")
+                progress = crea_progress(self, titolo="NCR-CadastralGML - Lettura filtri")
                 try:
                     self.records = self.carica_record(active_layer, progress)
                 except ProcessoAnnullato:
-                    iface.messageBar().pushMessage("NCR", "Lettura dei filtri annullata.", Qgis.Warning, 5)
+                    iface.messageBar().pushMessage("NCR-CadastralGML", "Lettura dei filtri annullata.", Qgis.Warning, 5)
                     self.radio_modulo_a.setChecked(True)
                     return
                 except Exception as e:
-                    QgsMessageLog.logMessage(f"Errore durante la scansione del layer: {e}", "NCR", Qgis.Warning)
+                    QgsMessageLog.logMessage(f"Errore durante la scansione del layer: {e}", "NCR-CadastralGML", Qgis.Warning)
                     QMessageBox.critical(self, "Errore Modulo B", f"Impossibile leggere i filtri dal layer: {e}")
                     self.radio_modulo_a.setChecked(True)
                     return
@@ -397,7 +397,7 @@ class DialogFiltroCatastoAvanzato(QDialog):
                 iface.messageBar().pushMessage("Download", "Download annullato.", level=Qgis.Warning, duration=5)
             else:
                 self.stato_download.setText("Download non completato.")
-                dettagli = error_message or "Nessun dettaglio disponibile; consultare il log NCR."
+                dettagli = error_message or "Nessun dettaglio disponibile; consultare il log NCR-CadastralGML."
                 QMessageBox.critical(self, "Errore Download", f"Impossibile scaricare l'archivio.\n\nErrore: {dettagli}")
 
     def aggiorna_province_bulk(self):
@@ -421,11 +421,11 @@ class DialogFiltroCatastoAvanzato(QDialog):
                                 province_trovate.add(prov_code)
             except Exception as e:
                 errore_lettura = f"{type(e).__name__}: {e}"
-                QgsMessageLog.logMessage(f"Errore lettura ZIP regionale: {str(e)}", "NCR", Qgis.Warning)
+                QgsMessageLog.logMessage(f"Errore lettura ZIP regionale: {str(e)}", "NCR-CadastralGML", Qgis.Warning)
 
         self.combo_provincia.setToolTip(errore_lettura or "")
         if errore_lettura:
-            self.combo_provincia.addItem("--- Archivio regionale illeggibile (vedi log NCR) ---", None)
+            self.combo_provincia.addItem("--- Archivio regionale illeggibile (vedi log NCR-CadastralGML) ---", None)
         elif province_trovate:
             self.combo_provincia.addItem("--- TUTTE LE PROVINCE ---", "ALL")
             for p in sorted(list(province_trovate)):
@@ -464,12 +464,12 @@ class DialogFiltroCatastoAvanzato(QDialog):
 
             except Exception as e:
                 errore_lettura = f"{type(e).__name__}: {e}"
-                QgsMessageLog.logMessage(f"Errore scansione ricorsiva comuni: {str(e)}", "NCR", Qgis.Warning)
+                QgsMessageLog.logMessage(f"Errore scansione ricorsiva comuni: {str(e)}", "NCR-CadastralGML", Qgis.Warning)
 
         self.combo_comune_bulk.setToolTip(errore_lettura or "")
         if self.combo_comune_bulk.count() == 0:
             if errore_lettura:
-                self.combo_comune_bulk.addItem("--- Archivio illeggibile (vedi log NCR) ---", None)
+                self.combo_comune_bulk.addItem("--- Archivio illeggibile (vedi log NCR-CadastralGML) ---", None)
             elif not os.path.exists(zip_path):
                 self.combo_comune_bulk.addItem("--- Scarica prima la Regione ---", None)
             else:

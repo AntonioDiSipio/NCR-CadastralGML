@@ -246,15 +246,15 @@ def applica_stile_qml(layer, nomi_stile=None, etichette=True):
             # Applica lo stile. Ignoriamo il valore di ritorno 'res' perché può essere
             # inaffidabile, riportando 'False' anche quando lo stile viene applicato.
             layer.loadNamedStyle(qml_path, categories)
-            QgsMessageLog.logMessage(f"Tentativo di applicare lo stile QML da: {qml_path}", "NCR", Qgis.Info)
+            QgsMessageLog.logMessage(f"Tentativo di applicare lo stile QML da: {qml_path}", "NCR-CadastralGML", Qgis.Info)
             
             if etichette:
                 layer.setLabelsEnabled(True)
             layer.triggerRepaint()
         else:
-            QgsMessageLog.logMessage(f"Nessun file di stile QML trovato nella cartella 'styles'. Stile ignorato.", "NCR", Qgis.Warning)
+            QgsMessageLog.logMessage(f"Nessun file di stile QML trovato nella cartella 'styles'. Stile ignorato.", "NCR-CadastralGML", Qgis.Warning)
     except Exception as e:
-        QgsMessageLog.logMessage(f"Errore durante l'applicazione dello stile QML: {str(e)}", "NCR", Qgis.Warning)
+        QgsMessageLog.logMessage(f"Errore durante l'applicazione dello stile QML: {str(e)}", "NCR-CadastralGML", Qgis.Warning)
 
 def ottieni_layer_memoria_esistenti(layer_corrente_id):
     return [lyr for l_id, lyr in QgsProject.instance().mapLayers().items() 
@@ -299,7 +299,7 @@ def formatta_scarti(scarti, limite=500):
     """Elenco testuale 'riferimento: motivo' degli scarti per errore (troncato al limite)."""
     righe = [f"{rif}: {motivo}" for rif, motivo in scarti[:limite]]
     if len(scarti) > limite:
-        righe.append(f"... altri {len(scarti) - limite} scarti (vedi il log NCR)")
+        righe.append(f"... altri {len(scarti) - limite} scarti (vedi il log NCR-CadastralGML)")
     return "\n".join(righe)
 
 def assicura_campi_output(target_layer):
@@ -376,7 +376,7 @@ def esegui_estrazione(source_layer, filtri):
     total = source_layer.featureCount()
     total = total if total > 0 else 0
     progress = ProgressDialogNCR("Modulo B: lettura e filtro delle particelle...", "Annulla", 0, total, iface.mainWindow())
-    progress.setWindowTitle("NCR - Estrazione Catastale")
+    progress.setWindowTitle("NCR-CadastralGML - Estrazione Catastale")
     progress.setAutoClose(False)
     progress.setAutoReset(False)
     progress.show()
@@ -492,7 +492,7 @@ def esegui_estrazione(source_layer, filtri):
 
     def mostra_risultato(titolo, testo):
         if scarti_errore:
-            QgsMessageLog.logMessage("Scartati per errore:\n" + "\n".join(f"{r}: {m}" for r, m in scarti_errore), "NCR", Qgis.Warning)
+            QgsMessageLog.logMessage("Scartati per errore:\n" + "\n".join(f"{r}: {m}" for r, m in scarti_errore), "NCR-CadastralGML", Qgis.Warning)
         box = QMessageBox(QMessageBox.Icon.Information, titolo, testo + f"\nScartati per errore: {len(scarti_errore)}", parent=iface.mainWindow())
         if scarti_errore:
             box.setDetailedText(formatta_scarti(scarti_errore))
@@ -542,7 +542,7 @@ def esegui_estrazione(source_layer, filtri):
     # CASO 2: SALVATAGGIO SU FILE GEOPACKAGE
     elif gpkg_path:
         if not conferma_sovrascritture([(gpkg_path, nome_layer_dinamico)], iface.mainWindow()):
-            iface.messageBar().pushMessage("NCR", "Operazione annullata dall'utente. Nessun dato salvato.",
+            iface.messageBar().pushMessage("NCR-CadastralGML", "Operazione annullata dall'utente. Nessun dato salvato.",
                                            Qgis.Warning, 5)
             return
         options = QgsVectorFileWriter.SaveVectorOptions()

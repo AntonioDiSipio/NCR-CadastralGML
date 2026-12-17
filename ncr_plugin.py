@@ -135,13 +135,13 @@ class EstrazioneNCRTask(QgsTask):
             self.plugin._active_tasks.remove(self)
         if self.annullato:
             self.plugin.iface.messageBar().pushMessage(
-                "NCR", "Operazione annullata prima del salvataggio. Nessun dato salvato.",
+                "NCR-CadastralGML", "Operazione annullata prima del salvataggio. Nessun dato salvato.",
                 Qgis.Warning, 8)
             return
         if not result:
             messaggio_errore = f"Si è verificato un errore: {self.errore}"
-            QgsMessageLog.logMessage(f"{messaggio_errore}\n{self.traceback_str}", "NCR", Qgis.MessageLevel.Critical)
-            QMessageBox.critical(self.plugin.iface.mainWindow(), "Errore Plugin NCR", messaggio_errore)
+            QgsMessageLog.logMessage(f"{messaggio_errore}\n{self.traceback_str}", "NCR-CadastralGML", Qgis.MessageLevel.Critical)
+            QMessageBox.critical(self.plugin.iface.mainWindow(), "Errore Plugin NCR-CadastralGML", messaggio_errore)
             return
 
         for layer, nomi_stile, etichette in self.report.get("stili_da_applicare", []):
@@ -161,21 +161,21 @@ class NCRPlugin:
 
     def initGui(self):
         icon_path = os.path.join(os.path.dirname(__file__), 'icon.png')
-        self.action = QAction(QIcon(icon_path), "Estrai dati catastali NCR", self.iface.mainWindow())
+        self.action = QAction(QIcon(icon_path), "Estrai dati catastali NCR-CadastralGML", self.iface.mainWindow())
         self.action.triggered.connect(self.run)
-        self.iface.addPluginToMenu("NCR", self.action)
+        self.iface.addPluginToMenu("NCR-CadastralGML", self.action)
         self.iface.addToolBarIcon(self.action)
 
     def unload(self):
-        self.iface.removePluginMenu("NCR", self.action)
+        self.iface.removePluginMenu("NCR-CadastralGML", self.action)
         self.iface.removeToolBarIcon(self.action)
 
     def run(self):
         try:
             if not MAPPA_COMUNI:
                 self.iface.messageBar().pushMessage(
-                    "NCR", "Dati dei comuni non disponibili: alcuni attributi territoriali potrebbero mancare. "
-                    "Verificare la connessione e il log NCR.", Qgis.Warning, 10)
+                    "NCR-CadastralGML", "Dati dei comuni non disponibili: alcuni attributi territoriali potrebbero mancare. "
+                    "Verificare la connessione e il log NCR-CadastralGML.", Qgis.Warning, 10)
             # Nessuna esclusione: nel Modulo A anche il layer attivo può essere una destinazione valida
             layers_target = ottieni_layer_memoria_esistenti("")
             dialog = DialogFiltroCatastoAvanzato([], layers_target, self.iface.mainWindow(), leggi_record_filtri)
@@ -206,19 +206,19 @@ class NCRPlugin:
                         )
                         if risp != QMessageBox.StandardButton.Yes:
                             self.iface.messageBar().pushMessage(
-                                "NCR", "Operazione annullata prima del salvataggio. Nessun dato salvato.",
+                                "NCR-CadastralGML", "Operazione annullata prima del salvataggio. Nessun dato salvato.",
                                 Qgis.Warning, 8)
                             return
 
                     task = EstrazioneNCRTask(
-                        self, f"NCR - Estrazione {nome_layer}", zip_filename, codice_comune,
+                        self, f"NCR-CadastralGML - Estrazione {nome_layer}", zip_filename, codice_comune,
                         nome_layer, gpkg_path, target_layer, target_layer_fogli,
                         sorgente_info.get("provincia")
                     )
                     self._active_tasks.append(task)
                     QgsApplication.taskManager().addTask(task)
                     self.iface.messageBar().pushMessage(
-                        "NCR", f"Estrazione '{nome_layer}' avviata in background.", Qgis.Info, 5)
+                        "NCR-CadastralGML", f"Estrazione '{nome_layer}' avviata in background.", Qgis.Info, 5)
                     return
 
                 elif sorgente_info["tipo"] == "MODULO_B":
@@ -231,8 +231,8 @@ class NCRPlugin:
         except Exception as e:
             import traceback
             messaggio_errore = f"Si è verificato un errore: {str(e)}"
-            QgsMessageLog.logMessage(f"{messaggio_errore}\n{traceback.format_exc()}", "NCR", Qgis.MessageLevel.Critical)
-            QMessageBox.critical(self.iface.mainWindow(), "Errore Plugin NCR", messaggio_errore)
+            QgsMessageLog.logMessage(f"{messaggio_errore}\n{traceback.format_exc()}", "NCR-CadastralGML", Qgis.MessageLevel.Critical)
+            QMessageBox.critical(self.iface.mainWindow(), "Errore Plugin NCR-CadastralGML", messaggio_errore)
 
     def _mostra_riepilogo_modulo_a(self, report, nome_layer, target_layer, target_layer_fogli):
         if target_layer:
@@ -268,8 +268,8 @@ class NCRPlugin:
         if report["scarti"]:
             QgsMessageLog.logMessage(
                 "Scartate per errore:\n" + "\n".join(f"{r}: {m}" for r, m in report["scarti"]),
-                "NCR", Qgis.Warning)
-        QgsMessageLog.logMessage(messaggio, "NCR", Qgis.Info)
+                "NCR-CadastralGML", Qgis.Warning)
+        QgsMessageLog.logMessage(messaggio, "NCR-CadastralGML", Qgis.Info)
         box = QMessageBox(QMessageBox.Icon.Information, "Modulo A Completato", messaggio, parent=self.iface.mainWindow())
         if report["scarti"]:
             box.setDetailedText(formatta_scarti(report["scarti"]))
