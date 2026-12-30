@@ -162,4 +162,6 @@ NCR-CadastralGML/
 
 ## Licenza
 
-Distribuito sotto licenza **GNU General Public License v3.0 o successiva** (`GPL-3.0-or-later`). Vedere il file [LICENSE](LICENSE) per i dettagli completi.
+Distribuito con licenza **Creative Commons Attribuzione 4.0 Internazionale ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/))** — vedere [LICENSE](LICENSE).
+
+È richiesto di citare opportunamente l'autore (**Antonio Di Sipio**), fornire un link al repository (`https://github.com/AntonioDiSipio/NCR-CadastralGML`) e alla licenza, e indicare se sono state apportate modifiche.

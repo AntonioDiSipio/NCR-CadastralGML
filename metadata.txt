@@ -13,7 +13,7 @@ homepage=https://github.com/AntonioDiSipio/NCR-CadastralGML
 repository=https://github.com/AntonioDiSipio/NCR-CadastralGML
 tracker=https://github.com/AntonioDiSipio/NCR-CadastralGML/issues
 icon=icon.png
-license=GPL-3.0-or-later
+license=CC-BY-4.0
 changelog=2.0:
   - Compatibilità completa con QGIS 4 / PyQt6
   - Aggiunto Modulo C per importazione e download TAF / DIS (Punti Fiduciali e Distanze) con centri Cassini-Soldner e Monografie PDF AdE
