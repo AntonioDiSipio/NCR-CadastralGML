@@ -3,7 +3,7 @@
 import os
 import zipfile 
 from qgis.PyQt.QtWidgets import (QDialog, QVBoxLayout, QHBoxLayout, QCompleter, QCheckBox,
-                             QComboBox, QLineEdit, QPushButton, QFormLayout, 
+                             QComboBox, QLineEdit, QPushButton, QFormLayout, QTabWidget, QWidget,
                              QRadioButton, QFileDialog, QGroupBox, QLabel, QMessageBox, QButtonGroup, QProgressBar)
 from qgis.PyQt.QtCore import Qt
 from qgis.core import QgsMessageLog, Qgis, QgsApplication, QgsTask, QgsCoordinateReferenceSystem
@@ -11,6 +11,11 @@ from qgis.gui import QgsProjectionSelectionWidget
 from qgis.utils import iface
 
 from ..core.constants import DATASETS_REGIONI, BASE_URL_AE, CRS_OUTPUT
+from ..core.belfiore import MAPPA_COMUNI, MAPPA_PROVINCIA
+from ..core.taf_dis import (
+    CASSINI_CENTERS, carica_province_ade, scarica_taf_dis_ade,
+    suggerisci_centro_cassini, trova_file_cache_provincia,
+)
 from ..core.archivi import apri_zip_annidato
 from ..core.downloader import DownloadTask, get_cache_dir, percorso_cache_regione
 from ..processing.extractor_feature import is_layer_cadastral_parcel
@@ -56,13 +61,89 @@ class DialogFiltroCatastoAvanzato(QDialog):
     def __init__(self, record_estratta, layer_destinazione_disponibili, parent=None, carica_record=None):
         super().__init__(parent)
         self.setWindowTitle("NCR-CadastralGML - Selezione e Filtro Particelle Catastali")
-        self.resize(560, 640)
+        self.resize(650, 580)
+        self.setStyleSheet("""
+            QDialog {
+                background-color: #f8fafc;
+            }
+            QTabWidget::pane {
+                border: 1px solid #cbd5e1;
+                border-radius: 6px;
+                background-color: #ffffff;
+                padding: 6px;
+            }
+            QTabBar::tab {
+                background-color: #e2e8f0;
+                color: #334155;
+                padding: 8px 14px;
+                margin-right: 4px;
+                border-top-left-radius: 6px;
+                border-top-right-radius: 6px;
+                font-weight: 600;
+            }
+            QTabBar::tab:selected {
+                background-color: #ffffff;
+                color: #1b4965;
+                border: 1px solid #cbd5e1;
+                border-bottom: 2px solid #1b4965;
+            }
+            QTabBar::tab:hover:!selected {
+                background-color: #f1f5f9;
+            }
+            QGroupBox {
+                border: 1px solid #cbd5e1;
+                border-radius: 6px;
+                margin-top: 10px;
+                padding-top: 10px;
+                background-color: #ffffff;
+                font-weight: 600;
+                color: #1e293b;
+            }
+            QGroupBox::title {
+                subcontrol-origin: margin;
+                left: 10px;
+                padding: 0 6px;
+            }
+            QLineEdit {
+                padding: 5px 8px;
+                border: 1px solid #cbd5e1;
+                border-radius: 4px;
+                background-color: #ffffff;
+            }
+            QLineEdit:focus {
+                border: 1px solid #1b4965;
+            }
+            QPushButton {
+                padding: 6px 12px;
+                border: 1px solid #cbd5e1;
+                border-radius: 4px;
+                background-color: #ffffff;
+                color: #1e293b;
+                font-weight: 500;
+            }
+            QPushButton:hover {
+                background-color: #f1f5f9;
+                border-color: #94a3b8;
+            }
+            QPushButton#btnPrimary {
+                background-color: #1b4965;
+                color: #ffffff;
+                border: none;
+                padding: 8px 18px;
+                font-weight: 700;
+            }
+            QPushButton#btnPrimary:hover {
+                background-color: #266085;
+            }
+        """)
         
         self.records = record_estratta
         self.carica_record = carica_record
         self.layer_destinazione_disponibili = layer_destinazione_disponibili
         
         layout = QVBoxLayout()
+        layout.setSpacing(10)
+        layout.setContentsMargins(14, 14, 14, 14)
 
         # Banner procedura guidata
         self.label_guida = QLabel()
@@ -79,11 +160,9 @@ class DialogFiltroCatastoAvanzato(QDialog):
         self.download_task = None
 
 
-        # =====================================================================
-        # === SEZIONE 1: SORGENTE DATI (Modulo A vs Modulo B) ===
-        # =====================================================================
-        box_sorgente = QGroupBox("Sorgente Dati")
-        layout_sorgente = QVBoxLayout()
+        self.tabs_moduli = QTabWidget()
+        tab_a = QWidget()
+        layout_sorgente = QVBoxLayout(tab_a)
 
         self.radio_modulo_a = QRadioButton("Modulo A: Download Bulk da Agenzia delle Entrate (Regione -> Comune)")
         self.radio_modulo_a.setChecked(True)
@@ -136,18 +215,15 @@ class DialogFiltroCatastoAvanzato(QDialog):
         layout_sorgente.addWidget(self.radio_modulo_a)
         layout_sorgente.addLayout(form_mod_a)
         self.sorgente_button_group.addButton(self.radio_modulo_a)
-
-        box_sorgente.setLayout(layout_sorgente)
-        layout.addWidget(box_sorgente)
+        self.tabs_moduli.addTab(tab_a, "Modulo A: GML Regionale")
 
         self.radio_modulo_a.toggled.connect(self.gestisci_toggle_sorgente)
 
         # =====================================================================
         # === SEZIONE 2: FILTRI CATASTALI DI DETTAGLIO ===
         # =====================================================================
-        box_filtri = QGroupBox("Filtri di dettaglio (Opzionali)")
-        self.radio_modulo_b = QRadioButton("Modulo B: Usa Layer vettoriale attivo in QGIS (WFS/Canvas)")
-        form_filtri = QFormLayout()
+        tab_b = QWidget()
+        form_filtri = QFormLayout(tab_b)
         
         self.combo_comune = QComboBox()
         self.combo_sezione = QComboBox()
@@ -157,6 +233,7 @@ class DialogFiltroCatastoAvanzato(QDialog):
         self.input_particella = QLineEdit()
         self.input_particella.setPlaceholderText("Es. 101 (vuoto per tutte)")
 
+        self.radio_modulo_b = QRadioButton("Modulo B: Usa Layer vettoriale attivo in QGIS (WFS/Canvas)")
         form_filtri.addRow(self.radio_modulo_b)
         self.sorgente_button_group.addButton(self.radio_modulo_b)
         form_filtri.addRow("Comune (Filtro):", self.combo_comune)
@@ -166,10 +243,79 @@ class DialogFiltroCatastoAvanzato(QDialog):
         form_filtri.addRow("Sviluppo:", self.combo_sviluppo)
         form_filtri.addRow("Particella:", self.input_particella)
 
-        box_filtri.setLayout(form_filtri)
-        layout.addWidget(box_filtri)
+        self.tabs_moduli.addTab(tab_b, "Modulo B: Layer Attivo")
 
         self.radio_modulo_b.toggled.connect(self.gestisci_toggle_sorgente)
+
+        # =====================================================================
+        # === SEZIONE 2B: MODULO C (TAF / DIS) ===
+        # =====================================================================
+        tab_c = QWidget()
+        form_taf = QFormLayout(tab_c)
+        self.radio_modulo_c = QRadioButton("Modulo C: Importa file TAF / DIS locali")
+        self.sorgente_button_group.addButton(self.radio_modulo_c)
+        self.radio_modulo_c.toggled.connect(self.gestisci_toggle_sorgente)
+
+        taf_layout = QHBoxLayout()
+        self.input_taf_path = QLineEdit()
+        self.input_taf_path.setPlaceholderText("Seleziona file .TAF...")
+        self.btn_browse_taf = QPushButton("Sfoglia...")
+        self.btn_browse_taf.clicked.connect(self._seleziona_file_taf)
+        taf_layout.addWidget(self.input_taf_path)
+        taf_layout.addWidget(self.btn_browse_taf)
+
+        dis_layout = QHBoxLayout()
+        self.input_dis_path = QLineEdit()
+        self.input_dis_path.setPlaceholderText("Opzionale: file .DIS...")
+        self.btn_browse_dis = QPushButton("Sfoglia...")
+        self.btn_browse_dis.clicked.connect(self._seleziona_file_dis)
+        dis_layout.addWidget(self.input_dis_path)
+        dis_layout.addWidget(self.btn_browse_dis)
+
+        self.combo_cassini = QComboBox()
+        for cid, (clabel, _) in sorted(CASSINI_CENTERS.items()):
+            self.combo_cassini.addItem(clabel, cid)
+        idx_14 = self.combo_cassini.findData(14)
+        if idx_14 >= 0:
+            self.combo_cassini.setCurrentIndex(idx_14)
+
+        ade_layout = QHBoxLayout()
+        self.combo_regione_ade = QComboBox()
+        self.combo_prov_ade = QComboBox()
+        self._province_ade_data = []
+        try:
+            self._province_ade_data = carica_province_ade()
+            regioni_ade = sorted({p.get("regione", "") for p in self._province_ade_data if p.get("regione")})
+            for reg in regioni_ade:
+                self.combo_regione_ade.addItem(reg, reg)
+        except Exception:
+            self.combo_regione_ade.addItem("Catalogo non disponibile", None)
+        self.combo_regione_ade.currentIndexChanged.connect(self._aggiorna_province_ade)
+        self.combo_prov_ade.currentIndexChanged.connect(self._on_prov_ade_changed)
+        self.btn_scarica_taf_ade = QPushButton("⬇️ Scarica TAF/DIS da AdE")
+        self.btn_scarica_taf_ade.clicked.connect(self._scarica_taf_dis_da_ade)
+        ade_layout.addWidget(self.combo_regione_ade, 1)
+        ade_layout.addWidget(self.combo_prov_ade, 1)
+        ade_layout.addWidget(self.btn_scarica_taf_ade)
+
+        self.combo_comune_taf = QComboBox()
+        self.combo_comune_taf.setEditable(True)
+        self.combo_comune_taf.setInsertPolicy(QComboBox.InsertPolicy.NoInsert)
+        completer_taf = QCompleter()
+        completer_taf.setCaseSensitivity(Qt.CaseSensitivity.CaseInsensitive)
+        completer_taf.setFilterMode(Qt.MatchFlag.MatchContains)
+        completer_taf.setCompletionMode(QCompleter.CompletionMode.PopupCompletion)
+        self.combo_comune_taf.setCompleter(completer_taf)
+
+        form_taf.addRow(self.radio_modulo_c)
+        form_taf.addRow("Scarica da AdE (Regione / Prov.):", ade_layout)
+        form_taf.addRow("File TAF (o ZIP):", taf_layout)
+        form_taf.addRow("File DIS (opz.):", dis_layout)
+        form_taf.addRow("Filtro Comune (opz.):", self.combo_comune_taf)
+        form_taf.addRow("Centro Cassini-Soldner:", self.combo_cassini)
+        self.tabs_moduli.addTab(tab_c, "Modulo C: TAF / DIS")
+        self.tabs_moduli.currentChanged.connect(self._on_tab_moduli_changed)
+        layout.addWidget(self.tabs_moduli)
 
         # =====================================================================
         # === SEZIONE 3: DESTINAZIONE OUTPUT ===
@@ -234,6 +380,7 @@ class DialogFiltroCatastoAvanzato(QDialog):
 
         btn_layout = QHBoxLayout()
         self.btn_ok = QPushButton("Estrai e Salva")
+        self.btn_ok.setObjectName("btnPrimary")
         self.btn_ok.clicked.connect(self.accept)
         self.btn_cancel = QPushButton("Annulla")
         self.btn_cancel.clicked.connect(self.reject)
@@ -256,6 +403,7 @@ class DialogFiltroCatastoAvanzato(QDialog):
 
         self.popola_comuni()
         self.aggiorna_province_bulk()
+        self._aggiorna_province_ade()
         self.combo_comune_bulk.completer().setModel(self.combo_comune_bulk.model())
         self.gestisci_toggle_sorgente()
 
@@ -285,17 +433,35 @@ class DialogFiltroCatastoAvanzato(QDialog):
                         "✅ Passo 3 di 3: Scegli la destinazione di salvataggio qui sotto "
                         "(layer temporaneo, GeoPackage o layer esistente) e clicca OK per avviare."
                     )
+        elif self.radio_modulo_c.isChecked():
+            if not self.input_taf_path.text().strip():
+                self.label_guida.setText(
+                    "👉 Modulo C (TAF/DIS): Scegli Regione e Provincia e clicca '⬇️ Scarica TAF/DIS da AdE' "
+                    "(oppure seleziona un file .TAF / .ZIP locale)."
+                )
+            else:
+                self.label_guida.setText(
+                    "✅ Modulo C pronto: filtra eventualmente per Comune, verifica il Centro Cassini-Soldner "
+                    "e clicca 'Estrai e Salva'. (Tasto destro sui PF in mappa per aprire la Monografia PDF AdE!)"
+                )
         else:
             self.label_guida.setText(
                 "👉 Modulo B: Imposta i filtri sul layer attivo in QGIS (opzionali), "
                 "scegli dove salvare e clicca OK."
             )
 
+    def _on_tab_moduli_changed(self, idx):
+        radios = (self.radio_modulo_a, self.radio_modulo_b, self.radio_modulo_c)
+        if 0 <= idx < len(radios) and not radios[idx].isChecked():
+            radios[idx].setChecked(True)
+
     def gestisci_toggle_sorgente(self):
         is_a = self.radio_modulo_a.isChecked()
+        is_b = self.radio_modulo_b.isChecked()
+        is_c = self.radio_modulo_c.isChecked()
 
         # Se l'utente sta provando a selezionare il Modulo B, controlla subito il layer attivo
-        if not is_a:
+        if is_b:
             active_layer = iface.activeLayer()
             if not is_layer_cadastral_parcel(active_layer):
                 QMessageBox.critical(self, "Errore Modulo B", "Per usare il Modulo B, è necessario selezionare il layer WFS dell'Agenzia delle Entrate (CP:CadastralParcel) prima di aprire questo pannello.")
@@ -326,18 +492,37 @@ class DialogFiltroCatastoAvanzato(QDialog):
         self.combo_comune_bulk.setEnabled(is_a)
 
         # Abilita/disabilita i filtri di dettaglio del Modulo B
-        self.combo_comune.setEnabled(not is_a)
-        self.combo_sezione.setEnabled(not is_a)
-        self.combo_foglio.setEnabled(not is_a)
-        self.combo_allegato.setEnabled(not is_a)
-        self.combo_sviluppo.setEnabled(not is_a)
-        self.input_particella.setEnabled(not is_a)
+        self.combo_comune.setEnabled(is_b)
+        self.combo_sezione.setEnabled(is_b)
+        self.combo_foglio.setEnabled(is_b)
+        self.combo_allegato.setEnabled(is_b)
+        self.combo_sviluppo.setEnabled(is_b)
+        self.input_particella.setEnabled(is_b)
+
+        # Sincronizza la scheda visibile con il radio attivo
+        target_tab = 0 if is_a else (1 if is_b else 2)
+        if self.tabs_moduli.currentIndex() != target_tab:
+            self.tabs_moduli.blockSignals(True)
+            self.tabs_moduli.setCurrentIndex(target_tab)
+            self.tabs_moduli.blockSignals(False)
+
+        # Abilita/disabilita i controlli del Modulo C (TAF/DIS)
+        self.combo_regione_ade.setEnabled(is_c)
+        self.combo_prov_ade.setEnabled(is_c)
+        self.btn_scarica_taf_ade.setEnabled(is_c)
+        self.input_taf_path.setEnabled(is_c)
+        self.btn_browse_taf.setEnabled(is_c)
+        self.input_dis_path.setEnabled(is_c)
+        self.btn_browse_dis.setEnabled(is_c)
+        self.combo_comune_taf.setEnabled(is_c)
+        self.combo_cassini.setEnabled(is_c)
 
         # Abilita/disabilita la sezione output in base alla selezione
-        # La sezione output è sempre attiva, ma i suoi controlli interni
-        # vengono gestiti dal loro toggle.
         self.radio_nuovo.setEnabled(True)
-        self.radio_aggiorna.setEnabled(bool(self.layer_destinazione_disponibili))
+        if is_c and self.radio_aggiorna.isChecked():
+            self.radio_nuovo.setChecked(True)
+        self.radio_aggiorna.setEnabled(bool(self.layer_destinazione_disponibili) and not is_c)
+        self.aggiorna_guida()
 
     def _aggiorna_stato_crs(self):
         nuovo_attivo = self.radio_nuovo.isChecked()
@@ -574,6 +759,117 @@ class DialogFiltroCatastoAvanzato(QDialog):
         if self.combo_comune_bulk.completer():
             self.combo_comune_bulk.completer().setModel(self.combo_comune_bulk.model())
 
+    def _aggiorna_province_ade(self):
+        reg = self.combo_regione_ade.currentData()
+        self.combo_prov_ade.blockSignals(True)
+        self.combo_prov_ade.clear()
+        if reg and self._province_ade_data:
+            provs = sorted(
+                [p for p in self._province_ade_data if p.get("regione") == reg],
+                key=lambda x: x.get("provincia", "")
+            )
+            for p_item in provs:
+                self.combo_prov_ade.addItem(f"{p_item.get('provincia', '')} ({p_item.get('sigla', '')})", p_item)
+        else:
+            self.combo_prov_ade.addItem("--- Nessuna provincia ---", None)
+        self.combo_prov_ade.blockSignals(False)
+        self._on_prov_ade_changed()
+
+    def _on_prov_ade_changed(self):
+        p_item = self.combo_prov_ade.currentData()
+        sigla = (p_item.get("sigla", "") if isinstance(p_item, dict) else "").upper()
+        prov_nome = p_item.get("provincia", "") if isinstance(p_item, dict) else ""
+
+        # 1. Suggerisci automaticamente il centro Cassini-Soldner per la provincia
+        cid_sug = suggerisci_centro_cassini(prov_nome)
+        if cid_sug is not None:
+            idx_c = self.combo_cassini.findData(cid_sug)
+            if idx_c >= 0:
+                self.combo_cassini.setCurrentIndex(idx_c)
+
+        # 2. Popola l'elenco comuni ricercabile della provincia selezionata
+        self.combo_comune_taf.blockSignals(True)
+        self.combo_comune_taf.clear()
+        self.combo_comune_taf.addItem("--- TUTTA LA PROVINCIA ---", "")
+        if sigla and MAPPA_COMUNI:
+            comuni_prov = sorted(
+                [(nome, belf) for belf, nome in MAPPA_COMUNI.items() if MAPPA_PROVINCIA.get(belf) == sigla],
+                key=lambda x: x[0].upper(),
+            )
+            for nome_c, belf_c in comuni_prov:
+                self.combo_comune_taf.addItem(f"{nome_c} ({belf_c})", belf_c)
+        self.combo_comune_taf.blockSignals(False)
+        if self.combo_comune_taf.completer():
+            self.combo_comune_taf.completer().setModel(self.combo_comune_taf.model())
+
+        # 3. Se in cache esistono già i file TAF/DIS di questa provincia, precompila i percorsi
+        if sigla:
+            taf_cached, dis_cached = trova_file_cache_provincia(self._get_cache_dir(), sigla)
+            if taf_cached:
+                self.input_taf_path.setText(taf_cached)
+            if dis_cached:
+                self.input_dis_path.setText(dis_cached)
+        self.aggiorna_guida()
+
+    def _scarica_taf_dis_da_ade(self):
+        p_item = self.combo_prov_ade.currentData()
+        if not p_item:
+            QMessageBox.warning(self, "Provincia non valida", "Selezionare una provincia valida.")
+            return
+        sigla = p_item.get("sigla", "ADE")
+        prov_nome = p_item.get("provincia", sigla)
+        url_taf = p_item.get("url_taf", "")
+        url_dist = p_item.get("url_dist", "")
+        if not url_taf:
+            QMessageBox.warning(self, "URL mancante", f"URL TAF non disponibile per {prov_nome}.")
+            return
+
+        cache_dir = self._get_cache_dir()
+        self.btn_scarica_taf_ade.setEnabled(False)
+        self.btn_scarica_taf_ade.setText("Download in corso...")
+        try:
+            taf_file = scarica_taf_dis_ade(url_taf, cache_dir, f"TAF_{sigla}")
+            self.input_taf_path.setText(taf_file)
+            if url_dist:
+                try:
+                    dis_file = scarica_taf_dis_ade(url_dist, cache_dir, f"DIS_{sigla}")
+                    self.input_dis_path.setText(dis_file)
+                except Exception as e_dis:
+                    QgsMessageLog.logMessage(f"Download DIS non riuscito per {sigla}: {e_dis}", "NCR-CadastralGML", Qgis.MessageLevel.Warning)
+            cid_sug = suggerisci_centro_cassini(prov_nome)
+            if cid_sug is not None:
+                idx_c = self.combo_cassini.findData(cid_sug)
+                if idx_c >= 0:
+                    self.combo_cassini.setCurrentIndex(idx_c)
+            iface.messageBar().pushMessage(
+                "NCR-CadastralGML",
+                f"TAF/DIS per {prov_nome} ({sigla}) scaricati in cache.",
+                Qgis.MessageLevel.Info, 5,
+            )
+            self.aggiorna_guida()
+        except Exception as e:
+            QMessageBox.critical(self, "Errore Download AdE", f"Impossibile scaricare TAF/DIS per {prov_nome}:\n{e}")
+        finally:
+            self.btn_scarica_taf_ade.setEnabled(self.radio_modulo_c.isChecked())
+            self.btn_scarica_taf_ade.setText("⬇️ Scarica TAF/DIS da AdE")
+
+    def _seleziona_file_taf(self):
+        path, _ = QFileDialog.getOpenFileName(
+            self, "Seleziona file TAF o archivio ZIP", "",
+            "File TAF / ZIP (*.taf *.TAF *.zip *.ZIP *.txt);;Tutti i file (*)"
+        )
+        if path:
+            self.input_taf_path.setText(path)
+            self.aggiorna_guida()
+
+    def _seleziona_file_dis(self):
+        path, _ = QFileDialog.getOpenFileName(
+            self, "Seleziona file DIS o archivio ZIP", "",
+            "File DIS / ZIP (*.dis *.DIS *.zip *.ZIP *.txt);;Tutti i file (*)"
+        )
+        if path:
+            self.input_dis_path.setText(path)
+
     def seleziona_file_gpkg(self):
         parti_nome = []
         if self.radio_modulo_a.isChecked():
@@ -590,6 +886,16 @@ class DialogFiltroCatastoAvanzato(QDialog):
                 nome_pulito = label_comune.split('(')[0].strip() if '(' in label_comune else label_comune
                 if nome_pulito and "---" not in nome_pulito:
                     parti_nome.append(nome_pulito.replace(" ", "_"))
+        elif self.radio_modulo_c.isChecked():
+            parti_nome.append("TAF_DIS")
+            txt_c = self.combo_comune_taf.currentText().strip()
+            if txt_c and "---" not in txt_c:
+                nome_c = txt_c.split("(")[0].strip() if "(" in txt_c else txt_c
+                parti_nome.append(nome_c.replace(" ", "_"))
+            else:
+                p_item = self.combo_prov_ade.currentData()
+                if isinstance(p_item, dict) and p_item.get("provincia"):
+                    parti_nome.append(p_item["provincia"].replace(" ", "_"))
         else:
             # Logica per Modulo B (esistente)
             comune = self.combo_comune.currentData()
@@ -688,6 +994,17 @@ class DialogFiltroCatastoAvanzato(QDialog):
                 "codice_comune": codice_comune,
                 "nome_layer": nome_layer_formatted,
                 "provincia": self.combo_provincia.currentData(),
+            }
+        elif self.radio_modulo_c.isChecked():
+            txt_com_taf = self.combo_comune_taf.currentText().strip()
+            idx_ct = self.combo_comune_taf.findText(txt_com_taf, Qt.MatchFlag.MatchFixedString)
+            com_val = self.combo_comune_taf.itemData(idx_ct) if idx_ct >= 0 else txt_com_taf
+            return {
+                "tipo": "MODULO_C",
+                "taf_path": self.input_taf_path.text().strip(),
+                "dis_path": self.input_dis_path.text().strip(),
+                "comune_belfiore": (com_val or "").strip(),
+                "cassini_id": self.combo_cassini.currentData() or 14,
             }
         else:
             return {"tipo": "MODULO_B"}

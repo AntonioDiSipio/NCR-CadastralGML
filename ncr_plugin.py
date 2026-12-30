@@ -16,6 +16,7 @@ from .processing.extractor_feature import (ottieni_layer_memoria_esistenti, eseg
                                            applica_stile_qml, aggiungi_layer_al_progetto)
 from .processing.extractor_gml import (assicura_download_regione, costruisci_layer_da_zip_regionale,
                                        crea_progress, aggiorna_progress, ProcessoAnnullato)
+from .processing.extractor_taf_dis import esegui_estrazione_taf_dis
 
 def leggi_record_filtri(source_layer, progress=None):
     aggiorna_progress(progress, "Lettura dei filtri del layer selezionato...", None, 0)
@@ -261,6 +262,16 @@ class NCRPlugin:
                     if not active_layer or not isinstance(active_layer, QgsVectorLayer):
                         raise Exception("MODULO B: Nessun layer vettoriale/WFS selezionato in QGIS. Selezionare prima il layer attivo a schermo.")
                     esegui_estrazione(active_layer, filtri)
+
+                elif sorgente_info["tipo"] == "MODULO_C":
+                    esegui_estrazione_taf_dis(
+                        taf_path=sorgente_info.get("taf_path", ""),
+                        dis_path=sorgente_info.get("dis_path", ""),
+                        cassini_id=sorgente_info.get("cassini_id", 14),
+                        crs_output_authid=filtri.get("crs_output") or "AUTO",
+                        gpkg_path=filtri.get("gpkg_path") or "",
+                        comune_belfiore=sorgente_info.get("comune_belfiore", ""),
+                    )
 
         except Exception as e:
             import traceback
