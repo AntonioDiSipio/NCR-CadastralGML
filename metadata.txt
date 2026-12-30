@@ -1,9 +1,23 @@
 [general]
 name=NCR-CadastralGML
 qgisMinimumVersion=4.0
-description=Estrazione automatica di particelle e fogli catastali
-license=GPL-3.0-or-later
+qgisMaximumVersion=4.99
+description=Estrazione automatica di particelle, fogli catastali e punti fiduciali (TAF/DIS) per QGIS
+about=Plugin per QGIS 4 dedicato alla consultazione ed estrazione dei dati catastali italiani dell'Agenzia delle Entrate: archivi regionali GML INSPIRE (Modulo A), layer vettoriali/WFS attivi con filtri a cascata (Modulo B) e Punti Fiduciali TAF/DIS con conversione Cassini-Soldner e collegamento alle Monografie PDF ufficiali (Modulo C).
 version=2.0
 author=Antonio Di Sipio
 email=antonio.disipio@gmail.com
+category=Vector
+tags=catasto,gml,inspire,agenzia delle entrate,taf,dis,punti fiduciali,italia
+homepage=https://github.com/AntonioDiSipio/NCR-CadastralGML
+repository=https://github.com/AntonioDiSipio/NCR-CadastralGML
+tracker=https://github.com/AntonioDiSipio/NCR-CadastralGML/issues
 icon=icon.png
+license=GPL-3.0-or-later
+changelog=2.0:
+  - Compatibilità completa con QGIS 4 / PyQt6
+  - Aggiunto Modulo C per importazione e download TAF / DIS (Punti Fiduciali e Distanze) con centri Cassini-Soldner e Monografie PDF AdE
+  - Selettore CRS flessibile (Automatico ETRS89 UTM 32N/33N per regione o CRS personalizzato)
+  - Estrazione in background (QgsTask) con supporto per singolo comune, intera provincia o regione
+  - Pulsante "Svuota Cache" e gestione migliorata degli archivi regionali
+  - Rinomina del plugin in NCR-CadastralGML

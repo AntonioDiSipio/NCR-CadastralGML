@@ -1,13 +1,15 @@
-__pycache__/ 
-*.pyc 
-*.pyo 
-*.pyd 
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Cache plugin e dati scaricati
 /cache/
 /cache_downloads/
-*comuni_belfiore_cache* 
+*comuni_belfiore_cache*
 *.cache
 
-# Archivi, temporanei e credenziali
+# Archivi, export e file temporanei
 *.gpkg
 *.gpkg-*
 *.zip
@@ -15,10 +17,18 @@ __pycache__/
 *.tar.gz
 *.bak
 *.tmp
+*.log
 *.swp
 *~
+
+# Sistema operativo e IDE
+.DS_Store
 desktop.ini
 Thumbs.db
+.vscode/
+.idea/
+
+# Segreti e configurazioni locali
 .env
 .env.*
 *.pem

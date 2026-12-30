@@ -1,330 +1,165 @@
-<p align="center">
-  <img src="logo.png" alt="NCR Logo" width="200"/>
-</p>
+<div align="center">
+  <img src="logo.png" alt="NCR-CadastralGML Logo" width="180"/>
 
-# NCR – Estrazione di dati catastali per QGIS
+  # NCR-CadastralGML
 
-**NCR** è un plugin per QGIS che legge riferimenti catastali italiani, ne
-ricava gli attributi territoriali e produce layer vettoriali di particelle.
-Può lavorare su archivi regionali dell'Agenzia delle Entrate oppure su un
-layer catastale già caricato in QGIS.
+  **Plugin per QGIS 4 dedicato all'estrazione, decodifica e stilizzazione dei dati catastali italiani**
 
-Il plugin offre due modalità alternative:
+  [![QGIS](https://img.shields.io/badge/QGIS-4.0%2B-589632?logo=qgis&logoColor=white)](https://qgis.org/)
+  [![Python](https://img.shields.io/badge/Python-3.12%2B-3776AB?logo=python&logoColor=white)](https://www.python.org/)
+  [![PyQt6](https://img.shields.io/badge/GUI-PyQt6-41CD52?logo=qt&logoColor=white)](https://www.riverbankcomputing.com/software/pyqt/)
+  [![License: GPL-3.0-or-later](https://img.shields.io/badge/License-GPL--3.0--or--later-blue.svg)](LICENSE)
+</div>
 
-| | Modulo A – Archivio regionale | Modulo B – Layer attivo |
-|---|---|---|
-| Sorgente | Archivio ZIP regionale con dati GML | Layer vettoriale attivo in QGIS, ad esempio un WFS |
-| Selezione | Regione, provincia e un comune | Filtri catastali facoltativi |
-| Risultato | Particelle e, se presenti, fogli di mappa | Particelle corrispondenti ai filtri |
-| Uso offline | Possibile se l'archivio è già in cache | Dipende dalla sorgente del layer |
+---
 
-I risultati sono di supporto alla consultazione: non sostituiscono la
-documentazione catastale ufficiale né i rilievi tecnici.
+**NCR-CadastralGML** legge i riferimenti catastali italiani (`INSPIREID_LOCALID`), ne ricava gli attributi territoriali tramite codice Belfiore/ISTAT e genera layer vettoriali pronti all'uso con stili QML dedicati. Supporta tre flussi di lavoro indipendenti: archivi GML regionali dell'Agenzia delle Entrate, layer vettoriali/WFS già caricati in QGIS e archivi **TAF / DIS** (Punti Fiduciali e Distanze Misurate).
+
+> [!NOTE]
+> I risultati prodotti dal plugin sono di supporto alla consultazione tecnica: non sostituiscono la documentazione catastale ufficiale né i rilievi topografici di legge.
+
+---
+
+## Panoramica dei moduli
+
+| Caratteristica | Modulo A – GML Regionale | Modulo B – Layer Attivo | Modulo C – TAF / DIS |
+|---|---|---|---|
+| **Sorgente** | Archivi ZIP regionali INSPIRE (Agenzia delle Entrate) | Layer vettoriale attivo in QGIS (es. WFS `CP:CadastralParcel`) | File `.TAF` / `.DIS` locali o scaricati da AdE |
+| **Selezione** | Regione, Provincia (o tutte) e Comune (o tutti) | Filtri a cascata (Comune, Sezione, Foglio, Allegato, Sviluppo, Particella) | Regione, Provincia, Comune e Centro Cassini-Soldner |
+| **Output** | Particelle e Fogli di mappa (in background via `QgsTask`) | Particelle filtrate (layer separato) | Punti Fiduciali (TAF) e Distanze Misurate (DIS) |
+| **Extra** | Gestione cache con pulsante *Svuota Cache* | Conserva gli attributi sorgente | Rilevamento centro Cassini-Soldner e link Monografie PDF AdE |
+| **Uso offline** | Sì, se l'archivio regionale è già in cache | Dipende dal provider del layer | Sì, con file `.TAF` / `.DIS` locali o in cache |
+
+---
 
 ## Requisiti
 
-- **QGIS 4.0 o successivo**, con il supporto Python normalmente incluso in QGIS.
-- Spazio su disco per gli archivi regionali, i file temporanei e gli eventuali
-  GeoPackage. Gli archivi possono essere di grandi dimensioni.
-- Connessione Internet per scaricare gli archivi regionali e aggiornare i dati
-  dei comuni. Se disponibili, le copie in cache possono essere usate offline.
-- Per il **Modulo B**, un layer vettoriale attivo con nome
-  `CP:CadastralParcel` oppure `CadastralParcel` e campo `INSPIREID_LOCALID`.
-  Il controllo del nome non distingue maiuscole e minuscole.
+- **QGIS 4.0 o successivo** (con ambiente Python / PyQt6 incluso in QGIS).
+- **Spazio su disco** adeguato per gli archivi ZIP regionali, i file temporanei e gli eventuali export GeoPackage.
+- **Connessione Internet** per il download degli archivi regionali, dei file TAF/DIS dall'Agenzia delle Entrate e per l'aggiornamento dell'elenco comuni (`comuni_belfiore.json`).
 
-Il servizio remoto, la rete, il proxy o i permessi di accesso possono
-influire sulla disponibilità dei download e dei layer WFS.
+---
 
 ## Installazione e avvio
 
-1. Copiare l'intera cartella **`NCR`** nella cartella dei plugin del profilo
-   QGIS, ad esempio su Windows:
+1. Copiare o clonare l'intera cartella **`NCR-CadastralGML`** nella directory dei plugin del profilo QGIS in uso. Ad esempio su Windows:
 
    ```text
-   %APPDATA%\QGIS\QGIS4\profiles\default\python\plugins\NCR
+   %APPDATA%\QGIS\QGIS4\profiles\default\python\plugins\NCR-CadastralGML
    ```
 
-   Se si utilizza un profilo diverso da `default`, usare la relativa cartella.
-2. In QGIS aprire **Plugin → Gestisci e installa plugin**, cercare `NCR` e
-   attivarlo.
-3. Avviare **Estrai dati catastali NCR** dal menu **NCR** o dall'icona nella
-   barra degli strumenti.
+   *(Su Linux: `~/.local/share/QGIS/QGIS4/profiles/default/python/plugins/NCR-CadastralGML`)*
+2. Avviare QGIS e aprire **Plugin → Gestisci e installa plugin**.
+3. Cercare **`NCR-CadastralGML`** e attivarlo.
+4. Avviare il plugin dal menu **NCR-CadastralGML → Estrai dati catastali NCR-CadastralGML** oppure dall'icona nella barra degli strumenti.
 
-Se si modificano i file del plugin mentre QGIS è aperto, ricaricare il plugin
-o riavviare QGIS. Dopo una rinomina della cartella può essere necessario
-riattivarlo nel Gestore dei plugin.
+---
 
-## Interfaccia
+## Guida all'interfaccia
 
-La finestra è divisa in tre sezioni:
+La finestra principale è guidata da un banner contestuale ed è organizzata in tre aree:
 
-1. **Sorgente dati**: selezione del Modulo A, della regione, della provincia
-   e del comune; da qui si avvia e si annulla il download regionale.
-2. **Filtri di dettaglio**: selezione del Modulo B e, facoltativamente,
-   comune, sezione, foglio, allegato, sviluppo e particella.
-3. **Destinazione output**: scelta tra layer temporaneo, GeoPackage e
-   aggiornamento di un layer già caricato.
+1. **Sorgente dati (Schede Modulo A / Modulo B / Modulo C)**: scelta della modalità di estrazione e dei relativi parametri.
+2. **Destinazione output e CRS**:
+   - **Layer temporaneo in memoria** (lasciando vuoto il percorso GeoPackage);
+   - **Esporta su GeoPackage** (`.gpkg`, con conferma prima della sostituzione di layer omonimi);
+   - **Aggiorna / Unisci a layer esistente** già caricato nel progetto QGIS;
+   - **Sistema di riferimento (CRS)**: scelta tra `Automatico (ETRS89 / UTM 32N o 33N per area)`, preset comuni (`EPSG:25833`, `EPSG:25832`, `EPSG:6706`, `EPSG:3857`) o un qualsiasi CRS personalizzato tramite il selettore QGIS.
+3. **Azioni**: **Estrai e Salva** per avviare l'elaborazione, **Annulla** per chiudere la finestra.
 
-I moduli sono alternativi: **i filtri di dettaglio si applicano al Modulo B**.
-Nel Modulo A la selezione avviene invece tramite regione, provincia e comune.
-Premere **Estrai e Salva** per avviare l'elaborazione o **Annulla** per
-chiudere la finestra senza avviarla.
+---
 
-## Modulo A – Estrazione da archivio regionale
+## Dettaglio dei moduli
 
-### Procedura
+### Modulo A – Estrazione da archivio GML regionale
 
-1. Selezionare **Modulo A** e scegliere una regione dall'elenco.
-2. Se l'archivio non è già disponibile, premere **Scarica Regione**.
-   Attendere il completamento: la barra mostra la percentuale quando il
-   server comunica la dimensione, altrimenti resta indeterminata.
-3. Scegliere una provincia oppure **Tutte le province**. Selezionare il
-   comune dall'elenco; è possibile cercarlo digitando parte del nome.
-4. Nella sezione **Destinazione output**, scegliere dove salvare le particelle
-   e gli eventuali fogli di mappa.
-5. Premere **Estrai e Salva** e attendere il riepilogo.
+1. Selezionare la scheda **Modulo A: GML Regionale** e scegliere una **Regione**.
+2. Premere **Scarica Regione** per scaricare l'archivio ZIP ufficiale dall'Agenzia delle Entrate (operazione annullabile in qualsiasi momento con **Annulla download**).
+3. Scegliere una **Provincia** (oppure *Tutte le province*) e un **Comune** (o tutti i comuni dell'area selezionata).
+4. Scegliere la destinazione e premere **Estrai e Salva**: l'elaborazione viene eseguita in background tramite `QgsTask` senza bloccare QGIS.
 
-Il pulsante **Scarica Regione** scarica nuovamente la regione selezionata
-anche se una copia è già presente. Un download valido completato sostituisce
-la copia nella cache corrente; un download incompleto, non valido o annullato
-non la sostituisce.
+- Esclude automaticamente i file puntuali con suffisso `_pt.gml`.
+- Separa le particelle valide dai perimetri dei **Fogli di mappa** (`IT.AGE.MAP.*`), applicando gli stili `stile_particelle.qml` e `stile_fogli.qml`.
+- Il pulsante **🗑️ Svuota Cache** consente di liberare spazio rimuovendo gli archivi ZIP regionali scaricati in `cache_downloads/`.
 
-### Come vengono letti i dati
+### Modulo B – Estrazione dal layer attivo (WFS / Vettoriale)
 
-L'archivio regionale contiene ZIP provinciali e comunali, eventualmente con
-ulteriori ZIP di foglio e file GML. Il plugin cerca il comune tramite il suo
-codice Belfiore, legge i GML presenti nell'archivio comunale e negli ZIP dei
-fogli, escludendo i file con suffisso `_pt.gml`. Se è stata selezionata una
-provincia, la ricerca si limita a quella provincia.
+1. Caricare e selezionare nel pannello dei layer un layer vettoriale (es. WFS `CP:CadastralParcel` o `CadastralParcel`) contenente il campo `INSPIREID_LOCALID` **prima** di aprire il plugin.
+2. Selezionare la scheda **Modulo B: Layer Attivo**: il plugin legge i soli attributi (senza geometrie) per popolare i filtri a cascata.
+3. Impostare facoltativamente **Comune**, **Sezione**, **Foglio**, **Allegato**, **Sviluppo** e **Particella**.
+4. Premere **Estrai e Salva** per generare il nuovo layer senza alterare quello sorgente.
 
-Per ogni elemento letto viene esaminato `INSPIREID_LOCALID`:
+### Modulo C – Punti Fiduciali e Distanze (TAF / DIS)
 
-- i riferimenti di particella validi con geometria non vuota alimentano il
-  layer delle **particelle**;
-- i riferimenti di foglio che iniziano con `IT.AGE.MAP.` alimentano, se validi
-  e con geometria non vuota, un layer separato dei **fogli di mappa**;
-- riferimenti mancanti o non validi e geometrie mancanti o vuote sono
-  conteggiati o riportati tra gli scarti.
+1. Selezionare la scheda **Modulo C: TAF / DIS**.
+2. Scegliere **Regione** e **Provincia** e cliccare **⬇️ Scarica TAF/DIS da AdE** (oppure selezionare manualmente file `.TAF`, `.DIS` o `.ZIP` locali).
+3. Verificare il **Centro di emanazione Cassini-Soldner** (suggerito automaticamente in base alla provincia) e filtrare eventualmente per Comune.
+4. Premere **Estrai e Salva** per generare i layer vettoriali dei Punti Fiduciali (`stile_taf.qml`) e delle Distanze Misurate (`stile_dis.qml`), completi di riferimento alle Schede Monografiche PDF ufficiali dell'Agenzia delle Entrate.
 
-Per i fogli sono riconosciuti, ad esempio, sia
-`IT.AGE.MAP.A345_000100` sia `IT.AGE.MAP.A345A000100`. Se non viene trovata
-alcuna particella valida, il Modulo A interrompe l'operazione senza produrre
-i layer.
+---
 
-L'elenco dei comuni viene ricavato dagli ZIP provinciali e il relativo indice
-è riutilizzato durante la sessione QGIS; viene ricalcolato quando cambia
-l'archivio. Gli ZIP annidati più grandi di 8 MiB usano file temporanei su
-disco. Le feature sono elaborate a blocchi, ma i layer temporanei e gli indici
-occupano comunque memoria proporzionale alla quantità di dati.
+## Campi estratti e stili QML
 
-### Risultato
+Il parser normalizza i riferimenti `INSPIREID_LOCALID` (con o senza prefisso `IT.AGE.PLA.` / `IT.AGE.MAP.`, inclusi numeri tavolari e frazionati) e popola i seguenti attributi principali:
 
-Il nome del layer particelle deriva dal codice e dal nome del comune
-selezionato. Quando sono presenti fogli validi, viene creato o aggiornato
-anche un layer distinto con suffisso **`- Fogli di mappa`**. Il riepilogo
-riporta file GML, elementi letti, particelle valide, fogli, aggiunte,
-eventuali duplicati e scarti.
-
-## Modulo B – Estrazione dal layer attivo
-
-### Preparazione e procedura
-
-1. Caricare in QGIS il layer catastale, ad esempio dal servizio WFS, e
-   selezionarlo nel pannello dei layer **prima di aprire NCR**. Il suo nome
-   deve essere `CP:CadastralParcel` o `CadastralParcel` e deve contenere
-   `INSPIREID_LOCALID`.
-2. Aprire NCR e selezionare **Modulo B**. Il plugin legge gli attributi del
-   layer per costruire gli elenchi dei filtri, senza caricare le geometrie
-   in questa prima fase. La lettura è annullabile e può richiedere tempo per
-   sorgenti WFS estese.
-3. Impostare i filtri desiderati:
-   - **Comune**;
-   - **Sezione**;
-   - **Foglio**;
-   - **Allegato**;
-   - **Sviluppo**;
-   - **Particella**, inserita manualmente.
-4. Scegliere la destinazione e premere **Estrai e Salva**.
-
-I menu sono a cascata: le scelte precedenti restringono i valori disponibili
-nei menu successivi. Le voci **Tutti/Tutte** non applicano quel filtro; lasciare
-vuoto il campo particella per non filtrarla. È possibile annullare la lettura
-dei filtri e riprovare.
-
-Il Modulo B legge e filtra le feature del layer sorgente. Non aggiunge un
-filtro spaziale basato sull'inquadratura della mappa: l'insieme disponibile
-dipende dal layer e dal suo provider. Per sorgenti remote i tempi dipendono
-anche dal servizio e dalla rete.
-
-### Elaborazione e risultato
-
-Il plugin controlla i riferimenti, esclude la riga tecnica
-`A001_000100.ACQUA001` quando presente negli attributi e applica i filtri
-selezionati. Crea un risultato separato: **non modifica il layer sorgente**.
-Quando il numero di feature non è noto, la barra di avanzamento è
-indeterminata.
-
-Il nome del risultato usa, quando selezionati, comune, foglio e particella;
-senza questi filtri viene usato **`Estratto Catastale`**. Il riepilogo mostra
-le particelle aggiunte e il totale degli elementi scartati o duplicati.
-
-## Riferimenti e campi prodotti
-
-Il campo sorgente utilizzato è **`INSPIREID_LOCALID`**. Per le particelle sono
-riconosciuti riferimenti con o senza prefisso INSPIRE, ad esempio
-`IT.AGE.PLA.H320_000100.1` e `H320_000100.1`. Il parser normalizza il
-riferimento per interpretarlo e ricava codice comunale, sezione, foglio,
-allegato, sviluppo e particella. Sono riconosciuti anche valori particella
-alfanumerici e alcune forme tavolari, comprese quelle frazionate.
-
-I principali campi creati o aggiornati sono:
-
-| Campo | Contenuto |
+| Campo | Descrizione |
 |---|---|
-| `inspireid_localid` | Riferimento originale letto dalla sorgente |
-| `timestamp` | Data e ora locali dell'elaborazione |
-| `codice_istat` | Codice ISTAT del comune, se disponibile |
-| `regione`, `provincia`, `comune` | Informazioni territoriali associate al codice Belfiore |
-| `sezione`, `foglio` | Sezione e numero di foglio decodificati |
-| `allegato`, `sviluppo` | Eventuali indicazioni di allegato e sviluppo |
-| `particella` | Identificativo della particella; non presente nel layer fogli |
+| `inspireid_localid` | Riferimento catastale originale letto dalla sorgente |
+| `timestamp` | Data e ora locale dell'elaborazione |
+| `codice_istat` | Codice ISTAT del comune (da elenco Belfiore) |
+| `regione`, `provincia`, `comune` | Dati territoriali associati al codice Belfiore |
+| `sezione`, `foglio` | Sezione censuaria e numero di foglio normalizzato |
+| `allegato`, `sviluppo` | Eventuali codici di allegato e sviluppo |
+| `particella` | Identificativo della particella (assente nel layer fogli) |
 
-Foglio e particella numerica ordinaria vengono normalizzati rimuovendo gli
-zeri iniziali. Le informazioni territoriali provengono dall'elenco dei comuni:
-se non è disponibile o non contiene il codice, alcuni campi possono essere
-vuoti e il comune può essere indicato con il codice Belfiore.
+Nella cartella [`styles/`](styles/) sono inclusi quattro stili QML applicati automaticamente ai layer generati:
+- [`stile_particelle.qml`](styles/stile_particelle.qml)
+- [`stile_fogli.qml`](styles/stile_fogli.qml)
+- [`stile_taf.qml`](styles/stile_taf.qml)
+- [`stile_dis.qml`](styles/stile_dis.qml)
 
-Nel Modulo B vengono conservati gli altri attributi della sorgente, esclusi
-alcuni campi tecnici; `INSPIREID_LOCALID` viene riportato come
-`inspireid_localid`. Nel Modulo A i layer sono costruiti con i campi indicati
-nella tabella.
+---
 
-## Destinazioni e sistema di riferimento
+## Struttura del repository
 
-### Layer temporaneo
+```text
+NCR-CadastralGML/
+├── __init__.py                  # Entry point del plugin QGIS
+├── ncr_plugin.py                # Classe principale, menu/toolbar e QgsTask Modulo A
+├── metadata.txt                 # Metadati ufficiali del plugin QGIS
+├── icon.png / logo.png          # Icona plugin e logo repository
+├── core/
+│   ├── archivi.py               # Gestione ZIP annidati in streaming/spooled temp
+│   ├── belfiore.py              # Scaricamento, validazione e cache codici Belfiore/ISTAT
+│   ├── constants.py             # URL AdE, opzioni CRS, mappature regioni e province
+│   ├── downloader.py            # QgsTask asincrono per download archivi regionali
+│   ├── parser.py                # Parser INSPIREID_LOCALID e filtro righe spurie
+│   └── taf_dis.py               # Parser TAF/DIS, centri Cassini-Soldner e monografie PDF
+├── gui/
+│   └── dialog_filtro.py         # Finestra PyQt6 a schede (Moduli A/B/C, CRS, output)
+├── processing/
+│   ├── extractor_feature.py     # Estrazione Modulo B, deduplicazione e stili QML
+│   ├── extractor_gml.py         # Lettura GML da ZIP regionali e riproiezione
+│   └── extractor_taf_dis.py     # Generazione layer vettoriali TAF e DIS
+├── styles/                      # Stili QML per particelle, fogli, TAF e DIS
+├── CHANGELOG.md                 # Registro delle modifiche
+└── LICENSE                      # Licenza GNU GPL v3.0 o successiva
+```
 
-Selezionare **Esporta su GeoPackage** e lasciare vuoto il percorso del file.
-Il risultato viene aggiunto al progetto come layer temporaneo in memoria:
-**salvarlo esplicitamente** se deve essere conservato oltre la sessione.
-
-### Nuovo layer in GeoPackage
-
-Selezionare **Esporta su GeoPackage** e indicare un file `.gpkg` tramite
-**Sfoglia** o nel campo percorso. Il plugin crea il file se necessario e vi
-scrive i layer risultanti. Se un layer con lo stesso nome è già presente nel
-file, chiede conferma prima di sostituirlo. Nel Modulo A l'eventuale conferma
-per particelle e fogli viene richiesta prima della scrittura.
-
-**La sostituzione di un layer omonimo non è un accodamento.** Prima di
-confermare, verificare il contenuto del GeoPackage e conservare una copia di
-sicurezza quando necessario.
-
-### Aggiornamento di un layer esistente
-
-Caricare prima il layer nel progetto QGIS, selezionare **Aggiorna/Unisci a
-layer esistente in QGIS** e scegliere la destinazione. Se la destinazione è
-un layer in GeoPackage, caricarlo prima in QGIS e selezionarlo nell'elenco.
-
-La destinazione deve essere valida, scrivibile, con CRS valido e geometria
-compatibile; deve consentire l'aggiunta di feature e dei campi mancanti.
-Salvare o annullare eventuali modifiche e chiudere la sessione di modifica
-prima dell'operazione. Nel Modulo B non è possibile scegliere come
-destinazione lo stesso layer sorgente.
-
-Nel Modulo A le destinazioni di particelle e fogli devono essere distinte.
-Se si lascia **Nuovo layer fogli (automatico)**, viene creato un layer per i
-fogli; quando la destinazione delle particelle è un layer GeoPackage, il nuovo
-layer fogli viene scritto nello stesso file. Per altre destinazioni viene
-creato un layer temporaneo.
-
-Durante l'aggiornamento il Modulo A confronta i riferimenti già presenti e
-ignora quelli duplicati. Il Modulo B verifica riferimenti e geometrie già
-presenti e quelli incontrati durante l'elaborazione; per alcuni riferimenti
-speciali il confronto usa la geometria. Il risultato dipende dai dati e dai
-campi disponibili nella destinazione: verificare sempre il riepilogo.
-
-### CRS e stile
-
-I **nuovi layer** di entrambi i moduli, compresi i fogli, sono riproiettati in
-**EPSG:25833 – ETRS89 / UTM zone 33N**. I layer esistenti mantengono il proprio
-CRS: le geometrie aggiunte vengono trasformate nel CRS della destinazione.
-Il CRS della sorgente deve essere valido. Verificare che il sistema di
-riferimento sia appropriato per l'area di lavoro e per gli altri dati del
-progetto.
-
-Il plugin tenta di applicare gli stili QML presenti nella cartella `styles`:
-uno per le particelle e uno per i fogli. L'applicazione dello stile può
-interessare anche un layer esistente scelto come destinazione. Eventuali
-problemi di stile sono segnalati nel log di QGIS.
-
-## Cache, rete e annullamento
-
-### Archivi regionali
-
-Gli archivi scaricati sono memorizzati in `NCR/cache_downloads`. Se non è
-presente una copia nella cartella corrente, il plugin può usare un archivio
-nella precedente posizione `plugins/cache_downloads`.
-
-Il download usa un file temporaneo; prima di sostituire l'archivio controlla
-la lunghezza ricevuta quando comunicata dal server e verifica che il file sia
-uno ZIP. L'annullamento o il fallimento preservano l'eventuale copia
-precedente. La verifica del contenitore ZIP non garantisce da sola che tutti
-gli archivi annidati e i GML siano leggibili.
-
-Per interrompere un download premere **Annulla download**. Se si tenta di
-chiudere la finestra mentre il download è attivo, il plugin ne richiede
-l'annullamento e occorre attendere che termini prima di chiudere.
-
-### Dati dei comuni
-
-All'inizializzazione il plugin tenta di scaricare l'elenco dei comuni da
-[comuni_belfiore.json](https://raw.githubusercontent.com/AntonioDiSipio/codici_comuni/refs/heads/main/comuni_belfiore.json).
-I dati vengono validati prima di aggiornare
-`NCR/cache/comuni_belfiore_cache.json`. Se il download fallisce, viene usata
-la cache valida; se anche questa non è disponibile, il plugin avvisa che le
-informazioni territoriali possono essere incomplete.
-
-### Annullamento delle estrazioni
-
-- **Lettura filtri e Modulo B**: l'annullamento durante la lettura non salva
-  risultati parziali nella destinazione.
-- **Modulo A**: è possibile annullare fino all'inizio del salvataggio; una
-  volta iniziata la scrittura non è interrompibile.
-- In **entrambi i moduli**, un errore del provider durante la scrittura può
-  lasciare dati parziali. Verificare le destinazioni prima di riprovare.
+---
 
 ## Risoluzione dei problemi
 
 | Situazione | Cosa verificare |
 |---|---|
-| «Scarica prima la Regione» | L'archivio non è disponibile nella cache: selezionare la regione e scaricarla. |
-| Archivio illeggibile o nessun comune | Controllare il messaggio e il log `NCR`; verificare l'archivio e, se necessario, riscaricarlo. |
-| Errore o risposta HTTP durante il download | Controllare disponibilità del servizio, connessione, proxy e permessi; riprovare senza cancellare preventivamente una cache utile. |
-| Modulo B non selezionabile | Selezionare prima di aprire il plugin un layer vettoriale con il nome richiesto e verificare `INSPIREID_LOCALID`. |
-| Nessun risultato | Controllare filtri, riferimenti, dati disponibili e duplicati; esaminare il riepilogo. |
-| Destinazione non valida o non scrivibile | Controllare geometria, CRS, permessi, capacità del provider e chiusura della modifica del layer. |
-| Informazioni territoriali mancanti | Controllare connessione e cache dei comuni; consultare il log `NCR`. |
-| Icona o modifiche non visibili | Ricaricare il plugin o riavviare QGIS; verificare che la cartella si chiami `NCR`. |
+| **«Scarica prima la Regione»** | L'archivio ZIP non è presente in `cache_downloads/`: scaricarlo tramite **Scarica Regione**. |
+| **Modulo B non selezionabile** | Selezionare nel pannello dei layer di QGIS un layer `CP:CadastralParcel` / `CadastralParcel` con campo `INSPIREID_LOCALID` prima di aprire il plugin. |
+| **Informazioni territoriali mancanti** | Verificare la connessione Internet per il download di `comuni_belfiore.json` o consultare il pannello log `NCR-CadastralGML`. |
+| **Errore su destinazione esistente** | Verificare che il layer di destinazione non sia in modalità modifica, abbia CRS valido e geometria compatibile. |
+| **Dettagli su scarti o errori** | Consultare il **Pannello messaggi di log** di QGIS nelle schede `NCR-CadastralGML`, `NCR-Downloader` o `NCR Parser`. |
 
-I dettagli degli scarti sono disponibili nel riepilogo e, quando previsti,
-nel **Pannello messaggi di log** di QGIS, schede `NCR` o `NCR Parser`.
-
-## Verifica con i servizi
-
-Per una verifica completa, provare il Modulo A scaricando una regione ed
-estraendo un comune; quindi provare il Modulo B con un layer WFS attivo.
-Controllare numero di particelle, presenza dei fogli, attributi, CRS e
-posizione delle geometrie. Le prestazioni e la disponibilità possono variare
-in base ai servizi e ai dati effettivamente pubblicati.
+---
 
 ## Licenza
 
-GNU General Public License v3.0 o successiva (GPL-3.0-or-later); vedere
-[LICENSE](LICENSE).
-
-## Esclusione di responsabilità
-
-Il software è fornito «così com'è», senza garanzie. L'utente deve verificare
-correttezza, aggiornamento e utilizzo dei risultati presso gli enti
-competenti. Le elaborazioni non sostituiscono documentazione ufficiale,
-verifiche amministrative o rilievi tecnici di legge.
+Distribuito sotto licenza **GNU General Public License v3.0 o successiva** (`GPL-3.0-or-later`). Vedere il file [LICENSE](LICENSE) per i dettagli completi.
